@@ -1,0 +1,61 @@
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/rajdhani/600.css";
+@import "@fontsource/rajdhani/700.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/700.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+  }
+}
+
+.stadium-bg {
+  background-color: #040712;
+  background-image:
+    radial-gradient(ellipse 65% 45% at 15% 0%, rgba(0, 212, 255, 0.14), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 88% 5%, rgba(124, 58, 237, 0.18), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 50% 100%, rgba(245, 158, 11, 0.08), transparent 75%);
+}
+
+.broadcast-card {
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.92), rgba(8, 14, 33, 0.96));
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  backdrop-filter: blur(12px);
+}
+
+.broadcast-card-glow {
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.95), rgba(8, 14, 33, 0.98));
+  border: 1px solid rgba(0, 212, 255, 0.32);
+  box-shadow: 0 0 32px rgba(0, 212, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.overlay-transparent,
+body.obs-mode {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 212, 255, 0.6);
+}
