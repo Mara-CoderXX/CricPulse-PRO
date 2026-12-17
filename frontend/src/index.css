@@ -13,131 +13,115 @@
 
 :root,
 [data-theme="light"] {
-  --bg-canvas: #eef3f9;
-  --bg-header: rgba(255, 255, 255, 0.78);
-  --bg-surface: rgba(255, 255, 255, 0.76);
-  --bg-surface-2: rgba(248, 250, 252, 0.84);
-  --bg-input: rgba(255, 255, 255, 0.94);
+  --bg-canvas: linear-gradient(155deg, #dbeafe 0%, #e0f2fe 45%, #dcfce7 100%);
+  --bg-solid: #e0f2fe;
+  --bg-header: rgba(255, 255, 255, 0.58);
+  --bg-surface: rgba(255, 255, 255, 0.60);
+  --bg-surface-2: rgba(255, 255, 255, 0.48);
+  --bg-input: rgba(255, 255, 255, 0.85);
   --text-primary: #0b132b;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
-  --border-color: rgba(15, 23, 42, 0.12);
-  --border-glow: rgba(2, 132, 199, 0.42);
+  --text-secondary: #1e293b;
+  --text-muted: #475569;
+  --border-color: rgba(255, 255, 255, 0.65);
+  --border-glow: rgba(2, 132, 199, 0.45);
   --accent-primary: #0284c7;
   --accent-secondary: #7c3aed;
   --accent-gold: #d97706;
-  --glow-1: rgba(14, 165, 233, 0.16);
-  --glow-2: rgba(16, 185, 129, 0.12);
-  --card-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.14);
+  --card-shadow: 0 12px 36px -8px rgba(15, 23, 42, 0.14);
 }
 
 [data-theme="night"] {
-  --bg-canvas: #030712;
-  --bg-header: rgba(5, 10, 24, 0.78);
-  --bg-surface: rgba(13, 21, 46, 0.68);
-  --bg-surface-2: rgba(7, 13, 30, 0.74);
-  --bg-input: rgba(5, 10, 24, 0.88);
+  --bg-canvas: linear-gradient(160deg, #030712 0%, #09132e 55%, #041b17 100%);
+  --bg-solid: #040712;
+  --bg-header: rgba(6, 12, 30, 0.62);
+  --bg-surface: rgba(12, 22, 48, 0.54);
+  --bg-surface-2: rgba(6, 13, 32, 0.52);
+  --bg-input: rgba(5, 10, 24, 0.78);
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  --border-color: rgba(148, 163, 184, 0.18);
-  --border-glow: rgba(0, 212, 255, 0.44);
+  --border-color: rgba(255, 255, 255, 0.16);
+  --border-glow: rgba(0, 212, 255, 0.48);
   --accent-primary: #00d4ff;
   --accent-secondary: #a855f7;
   --accent-gold: #facc15;
-  --glow-1: rgba(0, 212, 255, 0.18);
-  --glow-2: rgba(124, 58, 237, 0.20);
-  --card-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.65);
+  --card-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.65);
 }
 
 [data-theme="gold"] {
-  --bg-canvas: #0e0a24;
-  --bg-header: rgba(14, 10, 36, 0.80);
-  --bg-surface: rgba(27, 20, 62, 0.72);
-  --bg-surface-2: rgba(17, 12, 44, 0.76);
-  --bg-input: rgba(14, 10, 36, 0.90);
+  --bg-canvas: linear-gradient(160deg, #0e0a24 0%, #1d1447 55%, #2a1810 100%);
+  --bg-solid: #0e0a24;
+  --bg-header: rgba(18, 12, 44, 0.64);
+  --bg-surface: rgba(29, 21, 68, 0.58);
+  --bg-surface-2: rgba(18, 13, 48, 0.54);
+  --bg-input: rgba(14, 10, 36, 0.80);
   --text-primary: #fefce8;
   --text-secondary: #e2e8f0;
-  --text-muted: #a5b4fc;
-  --border-color: rgba(250, 204, 21, 0.22);
-  --border-glow: rgba(250, 204, 21, 0.48);
+  --text-muted: #c7d2fe;
+  --border-color: rgba(250, 204, 21, 0.28);
+  --border-glow: rgba(250, 204, 21, 0.55);
   --accent-primary: #facc15;
   --accent-secondary: #a855f7;
   --accent-gold: #f59e0b;
-  --glow-1: rgba(250, 204, 21, 0.16);
-  --glow-2: rgba(168, 85, 247, 0.18);
-  --card-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.6);
+  --card-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.65);
 }
 
 [data-theme="emerald"] {
-  --bg-canvas: #041b15;
-  --bg-header: rgba(4, 27, 21, 0.80);
-  --bg-surface: rgba(8, 44, 34, 0.72);
-  --bg-surface-2: rgba(5, 28, 22, 0.76);
-  --bg-input: rgba(4, 24, 19, 0.90);
+  --bg-canvas: linear-gradient(160deg, #021a13 0%, #063829 55%, #041d2e 100%);
+  --bg-solid: #041b15;
+  --bg-header: rgba(4, 30, 23, 0.64);
+  --bg-surface: rgba(8, 46, 36, 0.56);
+  --bg-surface-2: rgba(4, 28, 22, 0.54);
+  --bg-input: rgba(4, 24, 19, 0.80);
   --text-primary: #ecfdf5;
   --text-secondary: #d1fae5;
   --text-muted: #6ee7b7;
-  --border-color: rgba(16, 185, 129, 0.24);
-  --border-glow: rgba(52, 211, 153, 0.48);
+  --border-color: rgba(52, 211, 153, 0.26);
+  --border-glow: rgba(52, 211, 153, 0.55);
   --accent-primary: #10b981;
   --accent-secondary: #06b6d4;
   --accent-gold: #fbbf24;
-  --glow-1: rgba(16, 185, 129, 0.18);
-  --glow-2: rgba(6, 182, 212, 0.14);
-  --card-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.55);
+  --card-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.6);
 }
 
 @layer base {
   html,
   body {
     font-family: "Inter", system-ui, sans-serif;
-    background-color: var(--bg-canvas);
+    background: var(--bg-solid);
     color: var(--text-primary);
   }
 }
 
-/* Stadium Floodlight + Subtle Cricket Oval Pitch Backdrop */
 .stadium-bg {
-  background-color: var(--bg-canvas);
+  background: var(--bg-canvas);
   color: var(--text-primary);
-  background-image:
-    radial-gradient(ellipse 68% 44% at 15% 0%, var(--glow-1), transparent 72%),
-    radial-gradient(ellipse 60% 42% at 88% 4%, var(--glow-2), transparent 72%),
-    radial-gradient(circle at 50% 105%, rgba(16, 185, 129, 0.08), transparent 55%),
-    repeating-linear-gradient(
-      90deg,
-      rgba(16, 185, 129, 0.02) 0px,
-      rgba(16, 185, 129, 0.02) 48px,
-      transparent 48px,
-      transparent 96px
-    );
 }
 
-/* Frosted Stadium Glassmorphism */
+/* True Frosted Glassmorphism Cards */
 .broadcast-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
-  box-shadow: var(--card-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: var(--card-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
 }
 
 .broadcast-card-glow {
   background: var(--bg-surface);
-  border: 1px solid var(--border-glow);
-  box-shadow: 0 0 34px var(--glow-1), var(--card-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1.5px solid var(--border-glow);
+  box-shadow: 0 0 36px rgba(0, 212, 255, 0.16), var(--card-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
 }
 
 .surface-inset {
   background: var(--bg-surface-2);
   border: 1px solid var(--border-color);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
 }
 
-/* Broadcast Scorebug Chamfered Geometry */
 .scorebug-edge {
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
 }
@@ -145,7 +129,8 @@
 .theme-header {
   background: var(--bg-header);
   border-bottom: 1px solid var(--border-color);
-  backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
 }
 
 .theme-input {

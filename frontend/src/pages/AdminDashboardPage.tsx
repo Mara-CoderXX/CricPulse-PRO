@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -107,6 +107,12 @@ export function AdminDashboardPage() {
   });
 
   const [testEmailAddr, setTestEmailAddr] = useState("");
+  const [integForm, setIntegForm] = useState({
+    razorpay_key_id: "",
+    razorpay_key_secret: "",
+    resend_api_key: "",
+    email_from: "",
+  });
 
   const { data: subStatus, refetch: refetchSub } = useQuery({
     queryKey: ["subscription-status"],
@@ -114,12 +120,39 @@ export function AdminDashboardPage() {
   });
 
   const [settingsForm, setSettingsForm] = useState({
-    initial_purse: activeT?.auction_settings.initial_purse ?? 10000000,
-    min_squad_size: activeT?.auction_settings.min_squad_size ?? 11,
-    max_squad_size: activeT?.auction_settings.max_squad_size ?? 18,
-    base_bid_increment: activeT?.auction_settings.base_bid_increment ?? 50000,
-    countdown_seconds: activeT?.auction_settings.countdown_seconds ?? 30,
+    initial_purse: 10000000,
+    min_squad_size: 11,
+    max_squad_size: 18,
+    base_bid_increment: 50000,
+    countdown_seconds: 30,
   });
+
+  useEffect(() => {
+    if (activeT?.auction_settings) {
+      setSettingsForm({
+        initial_purse: activeT.auction_settings.initial_purse ?? 10000000,
+        min_squad_size: activeT.auction_settings.min_squad_size ?? 11,
+        max_squad_size: activeT.auction_settings.max_squad_size ?? 18,
+        base_bid_increment: activeT.auction_settings.base_bid_increment ?? 50000,
+        countdown_seconds: activeT.auction_settings.countdown_seconds ?? 30,
+      });
+    }
+  }, [activeT?.id]);
+
+  const handleExportCsv = async () => {
+    try {
+      const csvText = await apiFetch<string>(`/players/export-csv?tournament_id=${tId}`);
+      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `players_tournament_${tId}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      push({ title: "CSV Export Failed", description: err.message, variant: "error" });
+    }
+  };
 
   const reviewTeam = async (teamId: number, decision: "approved" | "rejected") => {
     try {
@@ -440,11 +473,9 @@ export function AdminDashboardPage() {
                 Import CSV
                 <input type="file" accept=".csv" className="hidden" onChange={handleCsvImport} />
               </label>
-              <a href={`/api/players/export-csv?tournament_id=${tId}`} target="_blank" rel="noreferrer">
-                <Button variant="outline" size="sm">
-                  <Download className="h-4 w-4" /> Export CSV
-                </Button>
-              </a>
+              <Button variant="outline" size="sm" onClick={handleExportCsv}>
+                <Download className="h-4 w-4" /> Export CSV
+              </Button>
               <Button variant="gold" size="sm" onClick={handleBuildQueue}>
                 <ListOrdered className="h-4 w-4" /> Enqueue All Approved
               </Button>
@@ -801,28 +832,74 @@ export function AdminDashboardPage() {
             </div>
 
             {user?.role_name === "super_admin" && (
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  type="email"
-                  className="max-w-xs"
-                  placeholder="Send test email via Resend..."
-                  value={testEmailAddr}
-                  onChange={(e) => setTestEmailAddr(e.target.value)}
-                />
-                <Button
-                  variant="primary"
-                  onClick={async () => {
-                    if (!testEmailAddr) return;
-                    const res = await apiFetch<any>("/system/test-email", {
-                      method: "POST",
-                      body: JSON.stringify({ to_email: testEmailAddr }),
-                    });
-                    push({ title: `Email ${res.status}`, description: res.detail || `Sent via ${res.mode}`, variant: res.status === "sent" ? "success" : "info" });
-                    refetchIntegrations();
-                  }}
-                >
-                  Send Test Email
-                </Button>
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    placeholder={`Razorpay Key ID (${integrations?.razorpay_key_id_preview || "rzp_test_..."})`}
+                    value={integForm.razorpay_key_id}
+                    onChange={(e) => setIntegForm({ ...integForm, razorpay_key_id: e.target.value })}
+                  />
+                  <Input
+                    type="password"
+                    placeholder="Razorpay Key Secret"
+                    value={integForm.razorpay_key_secret}
+                    onChange={(e) => setIntegForm({ ...integForm, razorpay_key_secret: e.target.value })}
+                  />
+                  <Input
+                    type="password"
+                    placeholder="Resend API Key (re_...)"
+                    value={integForm.resend_api_key}
+                    onChange={(e) => setIntegForm({ ...integForm, resend_api_key: e.target.value })}
+                  />
+                  <Input
+                    placeholder={`From Email (${integrations?.email_from || "CricPulse <onboarding@resend.dev>"})`}
+                    value={integForm.email_from}
+                    onChange={(e) => setIntegForm({ ...integForm, email_from: e.target.value })}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="gold"
+                    onClick={async () => {
+                      const payload: Record<string, string> = {};
+                      if (integForm.razorpay_key_id) payload.razorpay_key_id = integForm.razorpay_key_id;
+                      if (integForm.razorpay_key_secret) payload.razorpay_key_secret = integForm.razorpay_key_secret;
+                      if (integForm.resend_api_key) payload.resend_api_key = integForm.resend_api_key;
+                      if (integForm.email_from) payload.email_from = integForm.email_from;
+                      await apiFetch("/system/integrations", {
+                        method: "POST",
+                        body: JSON.stringify(payload),
+                      });
+                      setIntegForm({ razorpay_key_id: "", razorpay_key_secret: "", resend_api_key: "", email_from: "" });
+                      push({ title: "Payment & Email Keys Saved!", variant: "success" });
+                      refetchIntegrations();
+                    }}
+                  >
+                    Save Razorpay &amp; Resend Keys
+                  </Button>
+
+                  <Input
+                    type="email"
+                    className="max-w-xs"
+                    placeholder="Send test email via Resend..."
+                    value={testEmailAddr}
+                    onChange={(e) => setTestEmailAddr(e.target.value)}
+                  />
+                  <Button
+                    variant="primary"
+                    onClick={async () => {
+                      if (!testEmailAddr) return;
+                      const res = await apiFetch<any>("/system/test-email", {
+                        method: "POST",
+                        body: JSON.stringify({ to_email: testEmailAddr }),
+                      });
+                      push({ title: `Email ${res.status}`, description: res.detail || `Sent via ${res.mode}`, variant: res.status === "sent" ? "success" : "info" });
+                      refetchIntegrations();
+                    }}
+                  >
+                    Send Test Email
+                  </Button>
+                </div>
               </div>
             )}
 

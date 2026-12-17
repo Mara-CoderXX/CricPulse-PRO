@@ -261,6 +261,13 @@ class TestEmailRequest(BaseModel):
     to_email: LocalEmail
 
 
+class IntegrationSettingsUpdate(BaseModel):
+    razorpay_key_id: Optional[str] = None
+    razorpay_key_secret: Optional[str] = None
+    resend_api_key: Optional[str] = None
+    email_from: Optional[str] = None
+
+
 # --- Match Management & Live Commentary ---
 class MatchCreateRequest(BaseModel):
     tournament_id: int

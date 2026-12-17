@@ -6,6 +6,7 @@ import { formatINR } from "@/lib/utils";
 import { useAuctionStore } from "@/stores/useAuctionStore";
 import { StatusPill } from "@/components/ui/Primitives";
 import { CountdownRing, PlayerAvatar, TeamCrest } from "@/components/BroadcastCards";
+import { StadiumAtmosphere } from "@/components/StadiumAtmosphere";
 import {
   BidPulseWave,
   SoldCelebrationGraphic,
@@ -27,6 +28,7 @@ export function PublicDisplayPage() {
 
   return (
     <div className="stadium-bg relative h-screen w-screen overflow-hidden flex flex-col justify-between p-5 lg:p-8 select-none">
+      <StadiumAtmosphere />
       <StadiumLightSweep />
 
       {/* Top Broadcast Header */}

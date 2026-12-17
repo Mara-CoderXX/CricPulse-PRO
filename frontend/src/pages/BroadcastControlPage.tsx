@@ -320,6 +320,25 @@ export function BroadcastControlPage() {
     return canvasStream;
   };
 
+  const createSafeRecorder = (stream: MediaStream): MediaRecorder => {
+    const candidates = [
+      "video/webm;codecs=vp8,opus",
+      "video/webm;codecs=vp8",
+      "video/webm",
+      "video/mp4",
+    ];
+    for (const mime of candidates) {
+      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(mime)) {
+        try {
+          return new MediaRecorder(stream, { mimeType: mime });
+        } catch {
+          // try next codec
+        }
+      }
+    }
+    return new MediaRecorder(stream);
+  };
+
   const toggleRecording = () => {
     if (isRecording && recorderRef.current) {
       recorderRef.current.stop();
@@ -329,14 +348,14 @@ export function BroadcastControlPage() {
     try {
       recordedChunksRef.current = [];
       const stream = createMixedStream();
-      const rec = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp8,opus" });
+      const rec = createSafeRecorder(stream);
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) recordedChunksRef.current.push(e.data);
       };
       rec.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+        const blob = new Blob(recordedChunksRef.current, { type: rec.mimeType || "video/webm" });
         setRecordedUrl(URL.createObjectURL(blob));
-        push({ title: "Broadcast Recording Ready", description: "Click Download Recording below.", variant: "success" });
+        push({ title: "Broadcast Recording Ready", description: "Click Download Video below.", variant: "success" });
       };
       rec.start(1000);
       recorderRef.current = rec;

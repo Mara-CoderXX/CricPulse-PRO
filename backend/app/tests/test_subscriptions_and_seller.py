@@ -125,3 +125,28 @@ def test_razorpay_sandbox_checkout_and_resend_integrations(client):
     )
     assert test_em.status_code == 200
 
+    # Super Admin can save Razorpay & Resend keys directly in DB config
+    save_cfg = client.post(
+        "/api/system/integrations",
+        headers=super_headers,
+        json={
+            "razorpay_key_id": "rzp_test_livekey123",
+            "razorpay_key_secret": "secret_xyz",
+            "email_from": "Auction <noreply@cricpulse.in>",
+        },
+    )
+    assert save_cfg.status_code == 200
+    assert save_cfg.json()["razorpay_configured"] is True
+
+    pub_cfg = client.get("/api/seller/payment-config")
+    assert pub_cfg.status_code == 200
+    assert pub_cfg.json()["razorpay_configured"] is True
+    assert pub_cfg.json()["razorpay_key_id"] == "rzp_test_livekey123"
+
+    # Reset Razorpay test key so subsequent tests don't hit live Razorpay API
+    client.post(
+        "/api/system/integrations",
+        headers=super_headers,
+        json={"razorpay_key_id": "", "razorpay_key_secret": ""},
+    )
+

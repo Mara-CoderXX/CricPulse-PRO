@@ -289,6 +289,7 @@ def review_player(
             player.email,
             f"Player Registration {payload.decision.title()}: {player.full_name}",
             f"<p>Your registration ({player.player_code}) has been <strong>{payload.decision}</strong>. Base Price: ₹{int(player.base_price):,}.</p>",
+            db=db,
         )
     return serialize_player(player, db)
 

@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { THEME_OPTIONS, useThemeStore } from "@/stores/useThemeStore";
 import { Button } from "@/components/ui/Primitives";
+import { StadiumAtmosphere } from "@/components/StadiumAtmosphere";
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout, hasRole } = useAuthStore();
@@ -93,7 +94,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="stadium-bg min-h-screen flex flex-col">
+    <div className="stadium-bg relative min-h-screen flex flex-col">
+      <StadiumAtmosphere />
       <header className="theme-header sticky top-0 z-40 backdrop-blur-xl">
         <div className="flex h-16 w-full items-center justify-between px-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-5">

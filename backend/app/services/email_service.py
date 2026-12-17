@@ -1,17 +1,30 @@
 import logging
 from typing import Dict, Optional
 import httpx
+from sqlalchemy.orm import Session
 from app.core.config import get_settings
+from app.models.system import SystemConfig
 
 logger = logging.getLogger("cricpulse.email")
 settings = get_settings()
 
-# Stores recent local/live email dispatch records for Super Admin visibility
 _email_dispatch_log: list[dict] = []
 
 
-def is_resend_configured() -> bool:
-    return bool(settings.RESEND_API_KEY.strip())
+def get_config_value(db: Optional[Session], key: str, default: str = "") -> str:
+    if db is not None:
+        try:
+            row = db.query(SystemConfig).filter(SystemConfig.key == key).first()
+            if row and row.value.strip():
+                return row.value.strip()
+        except Exception:
+            pass
+    env_val = getattr(settings, key.upper(), "")
+    return (env_val or default).strip()
+
+
+def is_resend_configured(db: Optional[Session] = None) -> bool:
+    return bool(get_config_value(db, "resend_api_key"))
 
 
 def get_recent_email_logs() -> list[dict]:
@@ -22,15 +35,19 @@ def send_transactional_email(
     to_email: str,
     subject: str,
     html_body: str,
+    db: Optional[Session] = None,
 ) -> Dict[str, Optional[str]]:
     """Send email via Resend REST API when RESEND_API_KEY is configured, else log locally."""
-    if not is_resend_configured():
+    api_key = get_config_value(db, "resend_api_key")
+    email_from = get_config_value(db, "email_from", settings.EMAIL_FROM)
+
+    if not api_key:
         record = {
             "to": to_email,
             "subject": subject,
             "mode": "local_log",
             "status": "queued_locally",
-            "detail": "Set RESEND_API_KEY in backend/.env to dispatch real emails via Resend.",
+            "detail": "Configure Resend API Key in Super Admin -> Integrations & Backups to send live emails.",
         }
         _email_dispatch_log.append(record)
         logger.info("[Email Local Mode] To=%s Subject=%s", to_email, subject)
@@ -40,11 +57,11 @@ def send_transactional_email(
         resp = httpx.post(
             "https://api.resend.com/emails",
             headers={
-                "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
+                "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
             json={
-                "from": settings.EMAIL_FROM,
+                "from": email_from,
                 "to": [to_email],
                 "subject": subject,
                 "html": html_body,
@@ -90,6 +107,7 @@ def send_license_receipt_email(
     plan_name: str,
     license_key: str,
     amount_inr: float,
+    db: Optional[Session] = None,
 ) -> dict:
     html = f"""
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#0a1128;color:#f8fafc;padding:28px;border-radius:14px;border:1px solid #0284c7;">
@@ -104,4 +122,4 @@ def send_license_receipt_email(
       <p>Activate inside <strong>Super Admin → Subscription</strong> or download your deployment kit from the Seller Store.</p>
     </div>
     """
-    return send_transactional_email(to_email, f"Your CricPulse Pro License Key: {license_key}", html)
+    return send_transactional_email(to_email, f"Your CricPulse Pro License Key: {license_key}", html, db=db)

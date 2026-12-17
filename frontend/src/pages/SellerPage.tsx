@@ -26,6 +26,7 @@ import { useToastStore } from "@/stores/useToastStore";
 import { THEME_OPTIONS, useThemeStore } from "@/stores/useThemeStore";
 import { Button, Card, Input } from "@/components/ui/Primitives";
 import { CountdownRing, PlayerAvatar, TeamCrest } from "@/components/BroadcastCards";
+import { StadiumAtmosphere } from "@/components/StadiumAtmosphere";
 import {
   BidPulseWave,
   SoldCelebrationGraphic,
@@ -78,6 +79,11 @@ export function SellerPage() {
   const { data: plans = [] } = useQuery({
     queryKey: ["subscription-plans"],
     queryFn: () => apiFetch<any[]>("/subscriptions/plans"),
+  });
+
+  const { data: paymentConfig } = useQuery({
+    queryKey: ["seller-payment-config"],
+    queryFn: () => apiFetch<any>("/seller/payment-config"),
   });
 
   const handleCheckout = async (e: React.FormEvent) => {
@@ -148,7 +154,8 @@ export function SellerPage() {
   const simTeam = DEMO_TEAMS[simTeamIdx];
 
   return (
-    <div className="stadium-bg min-h-screen flex flex-col">
+    <div className="stadium-bg relative min-h-screen flex flex-col">
+      <StadiumAtmosphere />
       {/* Standalone Commercial Storefront Header */}
       <header className="theme-header sticky top-0 z-40">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -484,6 +491,13 @@ export function SellerPage() {
             <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">
               <CreditCard className="h-6 w-6 text-amber-500" /> Instant Purchase (Razorpay + Resend Email)
             </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className={`rounded-full px-2.5 py-0.5 font-semibold ${paymentConfig?.razorpay_configured ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-500/15 text-amber-600 dark:text-amber-300"}`}>
+                {paymentConfig?.razorpay_configured
+                  ? `Live Razorpay Checkout (${paymentConfig.razorpay_key_id})`
+                  : "Razorpay Keys Not Set — Sandbox Test Checkout Active (Configure in Super Admin -> LAN & Backups)"}
+              </span>
+            </div>
             <p className="text-xs text-theme-muted">
               Selected Tier: <strong className="text-amber-500 uppercase">{selectedPlan.replace("_", " ")}</strong>
             </p>

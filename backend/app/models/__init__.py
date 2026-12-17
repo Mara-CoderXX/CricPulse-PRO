@@ -33,6 +33,7 @@ from app.models.auction import (
 from app.models.system import (
     Notification,
     AuditLog,
+    SystemConfig,
 )
 from app.models.subscription import (
     SubscriptionPlan,
@@ -69,6 +70,7 @@ __all__ = [
     "PurseTransaction",
     "Notification",
     "AuditLog",
+    "SystemConfig",
     "SubscriptionPlan",
     "SubscriptionLicense",
     "Match",

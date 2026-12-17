@@ -110,7 +110,7 @@ export function MatchCenterPage() {
     }
   }, [teams, fixtureForm.team_a_id]);
 
-  // Pre-fill toss defaults when matchState loads
+  // Pre-fill toss & 2nd innings defaults when matchState changes
   useEffect(() => {
     if (matchState && matchState.status === "scheduled") {
       const ta = matchState.team_a;
@@ -122,6 +122,24 @@ export function MatchCenterPage() {
           striker_player_id: ta.roster[0].id,
           non_striker_player_id: ta.roster[1].id,
           bowler_player_id: tb.roster[0].id,
+        });
+      }
+    }
+    if (matchState && matchState.status === "innings_break" && matchState.innings?.length >= 1) {
+      const inn1 = matchState.innings[0];
+      const bat2Roster =
+        inn1.bowling_team?.id === matchState.team_a?.id
+          ? matchState.team_a?.roster || []
+          : matchState.team_b?.roster || [];
+      const bowl2Roster =
+        inn1.batting_team?.id === matchState.team_a?.id
+          ? matchState.team_a?.roster || []
+          : matchState.team_b?.roster || [];
+      if (bat2Roster.length >= 2 && bowl2Roster.length >= 1) {
+        setInnings2Form({
+          striker_player_id: bat2Roster[0].id,
+          non_striker_player_id: bat2Roster[1].id,
+          bowler_player_id: bowl2Roster[0].id,
         });
       }
     }

@@ -10,8 +10,10 @@ from app.api.deps import require_roles
 from app.core.config import get_settings
 from app.core.database import engine, get_db
 from app.models.auth import User
-from app.schemas.schemas import TestEmailRequest
+from app.models.system import SystemConfig
+from app.schemas.schemas import IntegrationSettingsUpdate, TestEmailRequest
 from app.services.email_service import (
+    get_config_value,
     get_recent_email_logs,
     is_resend_configured,
     send_transactional_email,
@@ -141,23 +143,50 @@ def restore_backup(
 @router.get("/integrations")
 def get_integrations_status(
     current_user: User = Depends(require_roles("super_admin", "operator")),
+    db: Session = Depends(get_db),
 ):
+    rzp_id = get_config_value(db, "razorpay_key_id")
+    rzp_secret = get_config_value(db, "razorpay_key_secret")
     return {
-        "resend_configured": is_resend_configured(),
-        "email_from": settings.EMAIL_FROM,
-        "razorpay_configured": bool(settings.RAZORPAY_KEY_ID.strip() and settings.RAZORPAY_KEY_SECRET.strip()),
+        "resend_configured": is_resend_configured(db),
+        "email_from": get_config_value(db, "email_from", settings.EMAIL_FROM),
+        "razorpay_configured": bool(rzp_id and rzp_secret),
+        "razorpay_key_id_preview": f"{rzp_id[:10]}***" if rzp_id else "",
         "recent_emails": get_recent_email_logs(),
     }
+
+
+@router.post("/integrations")
+def update_integrations(
+    payload: IntegrationSettingsUpdate,
+    current_user: User = Depends(require_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        if v is None:
+            continue
+        cleaned = v.strip()
+        row = db.query(SystemConfig).filter(SystemConfig.key == k).first()
+        if not row:
+            row = SystemConfig(key=k, value=cleaned)
+            db.add(row)
+        else:
+            row.value = cleaned
+    log_audit(db, "system.integrations_updated", "system_config", "integrations", user_id=current_user.id)
+    db.commit()
+    return get_integrations_status(current_user=current_user, db=db)
 
 
 @router.post("/test-email")
 def send_test_email(
     payload: TestEmailRequest,
     current_user: User = Depends(require_roles("super_admin")),
+    db: Session = Depends(get_db),
 ):
     res = send_transactional_email(
         payload.to_email,
         "CricPulse Pro · Resend Integration Check",
         "<p>Your CricPulse Pro transactional email delivery via <strong>Resend</strong> is working.</p>",
+        db=db,
     )
     return res

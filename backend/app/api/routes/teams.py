@@ -301,6 +301,7 @@ def review_team(
             team.owner_email,
             f"Team Registration {payload.decision.title()}: {team.name}",
             f"<p>Your team <strong>{team.name}</strong> ({team.team_code}) has been <strong>{payload.decision}</strong>.</p>",
+            db=db,
         )
     return serialize_team(team, db)
 

@@ -19,7 +19,7 @@ from app.schemas.schemas import (
     CheckoutOrderVerifyRequest,
     PurchaseSubscriptionRequest,
 )
-from app.services.email_service import send_license_receipt_email
+from app.services.email_service import get_config_value, send_license_receipt_email
 from app.services.utils import log_audit
 
 router = APIRouter(tags=["Subscriptions & Seller"])
@@ -195,10 +195,22 @@ def purchase_subscription(
         plan.name,
         key,
         float(plan.price_inr),
+        db=db,
     )
     data = _serialize_license(lic, plan)
     data["email_receipt"] = email_res
     return data
+
+
+@router.get("/seller/payment-config")
+def get_seller_payment_config(db: Session = Depends(get_db)):
+    rzp_id = get_config_value(db, "razorpay_key_id")
+    rzp_secret = get_config_value(db, "razorpay_key_secret")
+    return {
+        "razorpay_configured": bool(rzp_id and rzp_secret),
+        "razorpay_key_id": rzp_id if (rzp_id and rzp_secret) else None,
+        "resend_configured": bool(get_config_value(db, "resend_api_key")),
+    }
 
 
 @router.post("/seller/checkout/create-order")
@@ -209,8 +221,8 @@ def create_checkout_order(payload: PurchaseSubscriptionRequest, db: Session = De
         raise HTTPException(status_code=404, detail="Subscription plan not found")
 
     amount_paise = int(float(plan.price_inr) * 100)
-    rzp_id = settings.RAZORPAY_KEY_ID.strip()
-    rzp_secret = settings.RAZORPAY_KEY_SECRET.strip()
+    rzp_id = get_config_value(db, "razorpay_key_id")
+    rzp_secret = get_config_value(db, "razorpay_key_secret")
 
     if rzp_id and rzp_secret:
         resp = httpx.post(
@@ -263,7 +275,7 @@ def verify_checkout_payment(
     if not plan:
         raise HTTPException(status_code=404, detail="Subscription plan not found")
 
-    rzp_secret = settings.RAZORPAY_KEY_SECRET.strip()
+    rzp_secret = get_config_value(db, "razorpay_key_secret")
     if rzp_secret:
         expected = hmac.new(
             rzp_secret.encode("utf-8"),
@@ -309,6 +321,7 @@ def verify_checkout_payment(
         plan.name,
         key,
         float(plan.price_inr),
+        db=db,
     )
     data = _serialize_license(lic, plan)
     data["email_receipt"] = email_res
