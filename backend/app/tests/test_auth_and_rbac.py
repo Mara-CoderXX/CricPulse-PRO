@@ -48,9 +48,9 @@ def test_5_role_rbac_enforcement(client):
         r2 = client.post("/api/auction/1/start", headers=h)
         assert r2.status_code == 403
 
-    # Operator cannot access Super Admin-only seller license ledger or restore DB
-    op_seller = client.get("/api/seller/licenses", headers=operator_headers)
-    assert op_seller.status_code == 403
+    # Operator cannot access Super Admin-only restore backup endpoint
+    op_restore = client.post("/api/system/backups/nonexistent.db/restore", headers=operator_headers)
+    assert op_restore.status_code == 403
 
     # Operator CAN view dashboard summary
     summary = client.get("/api/tournaments/1/dashboard-summary", headers=operator_headers)

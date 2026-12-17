@@ -108,8 +108,6 @@ export function AdminDashboardPage() {
 
   const [testEmailAddr, setTestEmailAddr] = useState("");
   const [integForm, setIntegForm] = useState({
-    razorpay_key_id: "",
-    razorpay_key_secret: "",
     resend_api_key: "",
     email_from: "",
   });
@@ -819,14 +817,11 @@ export function AdminDashboardPage() {
           <Card className="lg:col-span-2 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-xl font-bold uppercase text-theme-primary">
-                Resend Email &amp; Razorpay Payment Integrations
+                League Email Notifications (Resend)
               </h2>
               <div className="flex gap-2 text-xs">
                 <span className={`rounded-full px-3 py-1 font-semibold ${integrations?.resend_configured ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-500/15 text-amber-500"}`}>
                   Resend: {integrations?.resend_configured ? "Connected" : "Local Log Mode"}
-                </span>
-                <span className={`rounded-full px-3 py-1 font-semibold ${integrations?.razorpay_configured ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-500/15 text-amber-500"}`}>
-                  Razorpay: {integrations?.razorpay_configured ? "Live Keys Active" : "Sandbox Mode"}
                 </span>
               </div>
             </div>
@@ -835,24 +830,13 @@ export function AdminDashboardPage() {
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Input
-                    placeholder={`Razorpay Key ID (${integrations?.razorpay_key_id_preview || "rzp_test_..."})`}
-                    value={integForm.razorpay_key_id}
-                    onChange={(e) => setIntegForm({ ...integForm, razorpay_key_id: e.target.value })}
-                  />
-                  <Input
-                    type="password"
-                    placeholder="Razorpay Key Secret"
-                    value={integForm.razorpay_key_secret}
-                    onChange={(e) => setIntegForm({ ...integForm, razorpay_key_secret: e.target.value })}
-                  />
-                  <Input
                     type="password"
                     placeholder="Resend API Key (re_...)"
                     value={integForm.resend_api_key}
                     onChange={(e) => setIntegForm({ ...integForm, resend_api_key: e.target.value })}
                   />
                   <Input
-                    placeholder={`From Email (${integrations?.email_from || "CricPulse <onboarding@resend.dev>"})`}
+                    placeholder={`From Email (${integrations?.email_from || "CricPulse League <onboarding@resend.dev>"})`}
                     value={integForm.email_from}
                     onChange={(e) => setIntegForm({ ...integForm, email_from: e.target.value })}
                   />
@@ -862,20 +846,18 @@ export function AdminDashboardPage() {
                     variant="gold"
                     onClick={async () => {
                       const payload: Record<string, string> = {};
-                      if (integForm.razorpay_key_id) payload.razorpay_key_id = integForm.razorpay_key_id;
-                      if (integForm.razorpay_key_secret) payload.razorpay_key_secret = integForm.razorpay_key_secret;
                       if (integForm.resend_api_key) payload.resend_api_key = integForm.resend_api_key;
                       if (integForm.email_from) payload.email_from = integForm.email_from;
                       await apiFetch("/system/integrations", {
                         method: "POST",
                         body: JSON.stringify(payload),
                       });
-                      setIntegForm({ razorpay_key_id: "", razorpay_key_secret: "", resend_api_key: "", email_from: "" });
-                      push({ title: "Payment & Email Keys Saved!", variant: "success" });
+                      setIntegForm({ resend_api_key: "", email_from: "" });
+                      push({ title: "League Email Settings Saved!", variant: "success" });
                       refetchIntegrations();
                     }}
                   >
-                    Save Razorpay &amp; Resend Keys
+                    Save Resend Settings
                   </Button>
 
                   <Input

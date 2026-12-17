@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { formatINR } from "@/lib/utils";
 import { LoginPage } from "@/pages/AuthPages";
 import { LiveHubPage } from "@/pages/LiveHubPage";
-import { SellerPage } from "@/pages/SellerPage";
 import { MatchCenterPage } from "@/pages/MatchCenterPage";
 import { useThemeStore } from "@/stores/useThemeStore";
 
@@ -32,7 +31,7 @@ beforeEach(() => {
   );
 });
 
-describe("CricPulse Pro League OS Frontend", () => {
+describe("CricPulse Customer League OS Frontend", () => {
   it("formats Indian currency correctly", () => {
     expect(formatINR(500000)).toBe("₹5,00,000");
     expect(formatINR(10000000, true)).toBe("₹1.00 Cr");
@@ -61,7 +60,7 @@ describe("CricPulse Pro League OS Frontend", () => {
     expect(screen.getByText("Super Admin")).toBeInTheDocument();
   });
 
-  it("renders LiveHubPage decoupled from commercial seller storefront", () => {
+  it("renders LiveHubPage without seller storefront internals", () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -71,20 +70,7 @@ describe("CricPulse Pro League OS Frontend", () => {
       </QueryClientProvider>
     );
     expect(screen.getByText(/LIVE CRICKET AUCTION/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Plans & Seller Store/i)).not.toBeInTheDocument();
-  });
-
-  it("renders standalone SellerPage with 3-USP showcase and Razorpay/Resend checkout", () => {
-    const qc = new QueryClient();
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter>
-          <SellerPage />
-        </MemoryRouter>
-      </QueryClientProvider>
-    );
-    expect(screen.getByText(/Experience All 3 Core USPs Live/i)).toBeInTheDocument();
-    expect(screen.getByText(/Buy License & Email Receipt/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Buy Commercial License/i)).not.toBeInTheDocument();
   });
 
   it("renders MatchCenterPage with live scorer and points table tabs", () => {

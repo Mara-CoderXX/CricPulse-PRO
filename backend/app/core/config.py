@@ -39,13 +39,12 @@ class Settings(BaseSettings):
 
     AUTO_SEED_DEMO: bool = True
 
-    # Resend Transactional Email Integration
+    # Resend Transactional Email Integration (Customer League Notifications)
     RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = "CricPulse Pro <onboarding@resend.dev>"
+    EMAIL_FROM: str = "CricPulse League <onboarding@resend.dev>"
 
-    # Razorpay Live Payment Integration
-    RAZORPAY_KEY_ID: str = ""
-    RAZORPAY_KEY_SECRET: str = ""
+    # Remote Seller / License Server URL (completely separate seller_platform server)
+    LICENSE_SERVER_URL: str = "http://127.0.0.1:8100"
 
 
 @lru_cache

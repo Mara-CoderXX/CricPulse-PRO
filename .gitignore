@@ -5,13 +5,15 @@ backend/.venv/
 *.db
 *.db-wal
 *.db-shm
-backend/.pytest_cache/
+**/.pytest_cache/
 backend/backups/
 backend/uploads/
 
 # Node / Frontend
 frontend/node_modules/
 frontend/dist/
+seller_platform/frontend/node_modules/
+seller_platform/frontend/dist/
 
 # Environment & OS
 .env

@@ -145,13 +145,9 @@ def get_integrations_status(
     current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
-    rzp_id = get_config_value(db, "razorpay_key_id")
-    rzp_secret = get_config_value(db, "razorpay_key_secret")
     return {
         "resend_configured": is_resend_configured(db),
         "email_from": get_config_value(db, "email_from", settings.EMAIL_FROM),
-        "razorpay_configured": bool(rzp_id and rzp_secret),
-        "razorpay_key_id_preview": f"{rzp_id[:10]}***" if rzp_id else "",
         "recent_emails": get_recent_email_logs(),
     }
 
@@ -162,8 +158,10 @@ def update_integrations(
     current_user: User = Depends(require_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
+    # Customer Super Admin only configures their own league Resend email notifications (never vendor Razorpay keys)
+    allowed_keys = {"resend_api_key", "email_from"}
     for k, v in payload.model_dump(exclude_unset=True).items():
-        if v is None:
+        if v is None or k not in allowed_keys:
             continue
         cleaned = v.strip()
         row = db.query(SystemConfig).filter(SystemConfig.key == k).first()
@@ -172,7 +170,7 @@ def update_integrations(
             db.add(row)
         else:
             row.value = cleaned
-    log_audit(db, "system.integrations_updated", "system_config", "integrations", user_id=current_user.id)
+    log_audit(db, "system.email_settings_updated", "system_config", "email", user_id=current_user.id)
     db.commit()
     return get_integrations_status(current_user=current_user, db=db)
 

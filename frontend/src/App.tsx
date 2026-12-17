@@ -16,7 +16,6 @@ import { AuctionOperatorPage } from "@/pages/AuctionOperatorPage";
 import { PublicDisplayPage } from "@/pages/PublicDisplayPage";
 import { BroadcastControlPage } from "@/pages/BroadcastControlPage";
 import { ObsOverlayPage } from "@/pages/ObsOverlaysPage";
-import { SellerPage } from "@/pages/SellerPage";
 import { MatchCenterPage } from "@/pages/MatchCenterPage";
 
 const queryClient = new QueryClient({
@@ -54,8 +53,7 @@ export function AppRoutes() {
 
   return (
     <Routes>
-      {/* Full-screen Display, Standalone Seller Storefront & Transparent Overlays (no main app navbar) */}
-      <Route path="/seller" element={<SellerPage />} />
+      {/* Full-screen Display & Transparent Overlays (no main app navbar) */}
       <Route path="/display/:tournamentId" element={<PublicDisplayPage />} />
       <Route path="/overlay/:tournamentId/intro" element={<ObsOverlayPage mode="intro" />} />
       <Route path="/overlay/:tournamentId/live" element={<ObsOverlayPage mode="live" />} />
