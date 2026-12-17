@@ -1,7 +1,8 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from app.core.security import ROLE_DEFINITIONS, hash_password
 from app.models.auth import Permission, Role, RolePermission, User
+from app.models.subscription import SubscriptionLicense, SubscriptionPlan
 from app.models.tournament import AuctionSetting, PlayerCategory, Tournament, TournamentAdmin
 from app.models.team import Team, TeamBidder, TeamMember
 from app.models.player import Player, PlayerRegistration
@@ -36,6 +37,9 @@ def ensure_roles_and_permissions(db: Session) -> dict[str, Role]:
             )
             db.add(role)
             db.flush()
+        else:
+            role.display_name = cfg["display_name"]
+            role.description = cfg["description"]
         role_map[role_name] = role
 
         existing_rp = {
@@ -52,8 +56,78 @@ def ensure_roles_and_permissions(db: Session) -> dict[str, Role]:
     return role_map
 
 
+def ensure_subscription_plans(db: Session) -> dict[str, SubscriptionPlan]:
+    plans_seed = [
+        {
+            "code": "trial",
+            "name": "Starter Trial",
+            "tagline": "Evaluate CricPulse Pro on a single local tournament",
+            "price_inr": 0,
+            "duration_days": 14,
+            "max_tournaments": 1,
+            "max_teams": 6,
+            "max_players": 60,
+            "features_json": [
+                "1 Tournament & 6 Teams",
+                "Real-time WebSocket Bidding",
+                "Projector Display Mode",
+                "Local SQLite Offline Mode",
+            ],
+            "is_popular": False,
+        },
+        {
+            "code": "district_pro",
+            "name": "District Pro",
+            "tagline": "Complete tournament & OBS broadcast suite for city/district leagues",
+            "price_inr": 2499,
+            "duration_days": 90,
+            "max_tournaments": 5,
+            "max_teams": 16,
+            "max_players": 300,
+            "features_json": [
+                "Up to 5 Tournaments & 16 Teams",
+                "All 6 Transparent OBS Overlays",
+                "CSV Bulk Import & Export + QR Passes",
+                "Multi-Theme Switcher & LAN Server Mode",
+                "Automated SQLite Backups & Restore",
+            ],
+            "is_popular": True,
+        },
+        {
+            "code": "mega_league",
+            "name": "Mega League Unlimited",
+            "tagline": "Season-long franchise auction & multi-organizer commercial license",
+            "price_inr": 7999,
+            "duration_days": 365,
+            "max_tournaments": 50,
+            "max_teams": 64,
+            "max_players": 2000,
+            "features_json": [
+                "Unlimited Auctions (1 Year)",
+                "PostgreSQL + Docker Production Stack",
+                "Priority Broadcast Graphics & Custom Themes",
+                "Full Audit Logs & Purse Ledger",
+                "Persistent Remembered Super Admin License",
+            ],
+            "is_popular": False,
+        },
+    ]
+
+    plan_map: dict[str, SubscriptionPlan] = {}
+    for item in plans_seed:
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == item["code"]).first()
+        if not plan:
+            plan = SubscriptionPlan(**item)
+            db.add(plan)
+            db.flush()
+        plan_map[item["code"]] = plan
+    db.commit()
+    return plan_map
+
+
 def seed_demo_data(db: Session) -> None:
     role_map = ensure_roles_and_permissions(db)
+    plan_map = ensure_subscription_plans(db)
 
     if db.query(Tournament).count() > 0:
         return
@@ -78,12 +152,29 @@ def seed_demo_data(db: Session) -> None:
         return u
 
     super_admin = get_or_create_user("superadmin@cricpulse.local", "superadmin", "Vikramaditya Rao", "super_admin", "+91-9810000001")
-    t_admin = get_or_create_user("admin@cricpulse.local", "tadmin", "Ananya Deshmukh", "tournament_admin", "+91-9810000002")
-    auctioneer = get_or_create_user("auctioneer@cricpulse.local", "auctioneer", "Charu Sharma", "auctioneer", "+91-9810000003")
-    operator = get_or_create_user("operator@cricpulse.local", "operator", "Rohan Kulkarni", "auction_operator", "+91-9810000004")
-    reg_mgr = get_or_create_user("registrar@cricpulse.local", "registrar", "Meera Nair", "registration_manager", "+91-9810000005")
-    broadcast_op = get_or_create_user("broadcast@cricpulse.local", "broadcast", "Kabir Malhotra", "broadcast_operator", "+91-9810000006")
+    operator = get_or_create_user("operator@cricpulse.local", "operator", "Rohan Kulkarni", "operator", "+91-9810000004")
     viewer = get_or_create_user("viewer@cricpulse.local", "viewer", "Public Viewer", "viewer", "+91-9810000007")
+
+    # Seed active remembered subscription for Super Admin
+    now = datetime.now(timezone.utc)
+    if db.query(SubscriptionLicense).count() == 0:
+        db.add(
+            SubscriptionLicense(
+                license_key="CRIC-DIST-DEMO-2026",
+                plan_id=plan_map["district_pro"].id,
+                buyer_name=super_admin.full_name,
+                buyer_email=super_admin.email,
+                organization_name="Metro Premier League Committee",
+                payment_reference="PAY-SEED-2026",
+                amount_paid_inr=2499,
+                status="active",
+                activated_by_user_id=super_admin.id,
+                remember_token="demo-remember-superadmin-2026",
+                device_label="Primary Auction Server",
+                activated_at=now,
+                expires_at=now + timedelta(days=90),
+            )
+        )
 
     tournament = Tournament(
         name="Metro Premier League 2026",
@@ -100,11 +191,11 @@ def seed_demo_data(db: Session) -> None:
     db.add(tournament)
     db.flush()
 
-    db.add(TournamentAdmin(tournament_id=tournament.id, user_id=t_admin.id))
+    db.add(TournamentAdmin(tournament_id=tournament.id, user_id=operator.id))
 
     settings = AuctionSetting(
         tournament_id=tournament.id,
-        initial_purse=10000000,  # ₹1.00 Crore
+        initial_purse=10000000,
         min_squad_size=11,
         max_squad_size=18,
         base_bid_increment=50000,
@@ -154,12 +245,11 @@ def seed_demo_data(db: Session) -> None:
         ("Metro Knights", "MK", "#38BDF8", "#0F172A", "Devendra Bhosale", "Pimpri", "pending"),
     ]
 
-    approved_teams = []
     for idx, (name, short, c1, c2, owner_name, city, status) in enumerate(teams_seed, start=1):
         owner_email = f"owner.{short.lower()}@cricpulse.local"
-        owner_user = get_or_create_user(owner_email, f"owner_{short.lower()}", owner_name, "team_owner", f"+91-98200000{idx:02d}")
+        owner_user = get_or_create_user(owner_email, f"owner_{short.lower()}", owner_name, "team", f"+91-98200000{idx:02d}")
         bidder_email = f"bidder.{short.lower()}@cricpulse.local"
-        bidder_user = get_or_create_user(bidder_email, f"bidder_{short.lower()}", f"{short} Lead Bidder", "team_bidder", f"+91-98300000{idx:02d}")
+        bidder_user = get_or_create_user(bidder_email, f"bidder_{short.lower()}", f"{short} Lead Bidder", "team", f"+91-98300000{idx:02d}")
 
         team_code = f"MPL-T{idx:03d}"
         reg_code = f"REG-T-{tournament.id}-{idx:03d}"
@@ -182,8 +272,8 @@ def seed_demo_data(db: Session) -> None:
             representative_phone=f"+91-98400000{idx:02d}",
             qr_code_path=qr_path,
             status=status,
-            reviewed_by=t_admin.id if status == "approved" else None,
-            reviewed_at=datetime.now(timezone.utc) if status == "approved" else None,
+            reviewed_by=operator.id if status == "approved" else None,
+            reviewed_at=now if status == "approved" else None,
             initial_purse=10000000,
             spent_purse=0,
             remaining_purse=10000000,
@@ -196,7 +286,6 @@ def seed_demo_data(db: Session) -> None:
         db.add(TeamBidder(team_id=team.id, user_id=bidder_user.id, bidder_name=bidder_user.full_name, phone=bidder_user.phone, email=bidder_email, is_active=(status == "approved"), nominated_by=owner_user.id))
 
         if status == "approved":
-            approved_teams.append(team)
             db.add(
                 PurseTransaction(
                     tournament_id=tournament.id,
@@ -206,7 +295,7 @@ def seed_demo_data(db: Session) -> None:
                     balance_before=0,
                     balance_after=10000000,
                     description=f"Initial tournament purse allocation for {team.name}",
-                    created_by=t_admin.id,
+                    created_by=operator.id,
                 )
             )
 
@@ -267,14 +356,13 @@ def seed_demo_data(db: Session) -> None:
                 tournament_id=tournament.id,
                 registration_code=reg_code,
                 status=status,
-                reviewed_by=t_admin.id if status == "approved" else None,
-                reviewed_at=datetime.now(timezone.utc) if status == "approved" else None,
+                reviewed_by=operator.id if status == "approved" else None,
+                reviewed_at=now if status == "approved" else None,
             )
         )
         if status == "approved":
             approved_players.append(player)
 
-    # Create main live auction session with queue populated
     session = AuctionSession(
         tournament_id=tournament.id,
         name="MPL 2026 Mega Auction",

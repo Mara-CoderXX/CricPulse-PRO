@@ -8,18 +8,18 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-glow-blue hover:brightness-110 active:scale-[0.98]",
+          "bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md hover:brightness-110 active:scale-[0.98]",
         gold:
-          "bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 font-bold shadow-glow-gold hover:brightness-110 active:scale-[0.98]",
+          "bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 font-bold shadow-md hover:brightness-110 active:scale-[0.98]",
         purple:
-          "bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-glow-purple hover:brightness-110 active:scale-[0.98]",
+          "bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-md hover:brightness-110 active:scale-[0.98]",
         danger:
           "bg-gradient-to-r from-rose-600 to-red-600 text-white hover:brightness-110 active:scale-[0.98]",
         success:
           "bg-gradient-to-r from-emerald-500 to-teal-600 text-white hover:brightness-110 active:scale-[0.98]",
         outline:
-          "border border-slate-700 bg-slate-900/60 text-slate-200 hover:border-cyan-400/60 hover:bg-slate-800/80",
-        ghost: "text-slate-300 hover:bg-slate-800/70 hover:text-white",
+          "border border-[var(--border-color)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-sky-500/60",
+        ghost: "text-[var(--text-secondary)] hover:bg-sky-500/10 hover:text-[var(--text-primary)]",
       },
       size: {
         sm: "h-8 px-3 text-xs",
@@ -66,7 +66,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        "h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950/80 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400",
+        "theme-input h-10 w-full rounded-lg border px-3 text-sm placeholder:text-[var(--text-muted)] focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500",
         className
       )}
       {...props}
@@ -78,7 +78,7 @@ export function Select({ className, children, ...props }: React.SelectHTMLAttrib
   return (
     <select
       className={cn(
-        "h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950/80 px-3 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400",
+        "theme-input h-10 w-full rounded-lg border px-3 text-sm focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500",
         className
       )}
       {...props}
@@ -92,7 +92,7 @@ export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<H
   return (
     <textarea
       className={cn(
-        "w-full rounded-lg border border-slate-700/80 bg-slate-950/80 p-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400",
+        "theme-input w-full rounded-lg border p-3 text-sm placeholder:text-[var(--text-muted)] focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500",
         className
       )}
       {...props}
@@ -102,19 +102,21 @@ export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<H
 
 export function StatusPill({ status }: { status: string }) {
   const map: Record<string, string> = {
-    approved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-    live: "border-cyan-400/50 bg-cyan-500/20 text-cyan-300 animate-pulse",
-    sold: "border-amber-400/50 bg-amber-400/20 text-amber-300",
-    on_auction: "border-purple-400/50 bg-purple-500/20 text-purple-300",
-    queued: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-    pending: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-    paused: "border-orange-500/40 bg-orange-500/15 text-orange-300",
-    unsold: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-    rejected: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-    idle: "border-slate-600 bg-slate-800/70 text-slate-300",
-    completed: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+    approved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
+    active: "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
+    live: "border-sky-500/50 bg-sky-500/20 text-sky-600 dark:text-cyan-300 animate-pulse",
+    sold: "border-amber-500/50 bg-amber-500/20 text-amber-700 dark:text-amber-300",
+    on_auction: "border-purple-500/50 bg-purple-500/20 text-purple-600 dark:text-purple-300",
+    queued: "border-sky-500/40 bg-sky-500/15 text-sky-600 dark:text-sky-300",
+    pending: "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    paused: "border-orange-500/40 bg-orange-500/15 text-orange-600 dark:text-orange-300",
+    unsold: "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300",
+    rejected: "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300",
+    revoked: "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300",
+    idle: "border-slate-500/30 bg-slate-500/15 text-[var(--text-secondary)]",
+    completed: "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
   };
-  const cls = map[status.toLowerCase()] || "border-slate-700 bg-slate-800 text-slate-300";
+  const cls = map[status.toLowerCase()] || "border-slate-500/30 bg-slate-500/10 text-[var(--text-secondary)]";
   return (
     <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider", cls)}>
       {status.replace(/_/g, " ")}

@@ -61,7 +61,7 @@ def get_network_info():
 
 @router.get("/backups")
 def list_backups(
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
 ):
     files = sorted(settings.BACKUP_DIR.glob("*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
     return [
@@ -76,7 +76,7 @@ def list_backups(
 
 @router.post("/backups")
 def create_backup(
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     db_path = _get_sqlite_db_path()

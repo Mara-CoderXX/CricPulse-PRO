@@ -139,12 +139,12 @@ export function CountdownRing({
         <span
           className={cn(
             "font-mono text-3xl font-bold leading-none",
-            urgent ? "text-amber-300 animate-pulse" : remaining === 0 ? "text-rose-400" : "text-white"
+            urgent ? "text-amber-500 animate-pulse" : remaining === 0 ? "text-rose-500" : "text-theme-primary"
           )}
         >
           {remaining}
         </span>
-        <span className="mt-1 text-[10px] uppercase tracking-widest text-slate-400">SEC</span>
+        <span className="mt-1 text-[10px] uppercase tracking-widest text-theme-muted">SEC</span>
       </div>
     </div>
   );
@@ -182,8 +182,8 @@ export function ToastContainer() {
           >
             <div className="mt-0.5 shrink-0">{iconMap[v]}</div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-white">{t.title}</p>
-              {t.description && <p className="mt-0.5 text-xs text-slate-300">{t.description}</p>}
+              <p className="text-sm font-semibold text-theme-primary">{t.title}</p>
+              {t.description && <p className="mt-0.5 text-xs text-theme-secondary">{t.description}</p>}
             </div>
             <button onClick={() => dismiss(t.id)} className="text-slate-400 hover:text-white">
               <X className="h-4 w-4" />

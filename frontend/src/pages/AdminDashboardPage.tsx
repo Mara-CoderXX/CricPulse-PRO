@@ -1,10 +1,14 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
+  BookOpen,
   Check,
+  CreditCard,
   DatabaseBackup,
   Download,
   FileSpreadsheet,
+  Key,
   ListOrdered,
   Plus,
   RefreshCw,
@@ -22,7 +26,7 @@ import { Button, Card, Input, Select, StatusPill } from "@/components/ui/Primiti
 import { PlayerAvatar, TeamCrest } from "@/components/BroadcastCards";
 import type { Player, Team, Tournament } from "@/types";
 
-type AdminTab = "overview" | "teams" | "players" | "settings" | "queue" | "reports" | "system";
+type AdminTab = "overview" | "teams" | "players" | "settings" | "queue" | "reports" | "system" | "billing" | "guide";
 
 export function AdminDashboardPage() {
   const { user } = useAuthStore();
@@ -32,8 +36,8 @@ export function AdminDashboardPage() {
   const [playerSearch, setPlayerSearch] = useState("");
   const [basePriceDrafts, setBasePriceDrafts] = useState<Record<number, string>>({});
   const [catDrafts, setCatDrafts] = useState<Record<number, number>>({});
+  const [licenseInput, setLicenseInput] = useState("");
 
-  // Forms state
   const [newTournament, setNewTournament] = useState({
     name: "",
     short_name: "",
@@ -42,7 +46,7 @@ export function AdminDashboardPage() {
     countdown_seconds: 30,
   });
   const [newCategory, setNewCategory] = useState({ name: "", code: "", base_price: 200000, color: "#00D4FF" });
-  const [newUser, setNewUser] = useState({ full_name: "", username: "", email: "", password: "", role_name: "auction_operator" });
+  const [newUser, setNewUser] = useState({ full_name: "", username: "", email: "", password: "", role_name: "operator" });
 
   const { data: tournaments = [], refetch: refetchTournaments } = useQuery({
     queryKey: ["tournaments"],
@@ -80,7 +84,7 @@ export function AdminDashboardPage() {
   const { data: auditLogs = [] } = useQuery({
     queryKey: ["audit-logs", tId],
     queryFn: () => apiFetch<any[]>(`/reports/${tId}/audit-logs`),
-    enabled: !!tId && tab === "reports" && user?.role_name !== "registration_manager",
+    enabled: !!tId && tab === "reports",
   });
 
   const { data: backups = [], refetch: refetchBackups } = useQuery({
@@ -93,6 +97,11 @@ export function AdminDashboardPage() {
     queryKey: ["network-info"],
     queryFn: () => apiFetch<any>("/system/network-info"),
     enabled: tab === "system",
+  });
+
+  const { data: subStatus, refetch: refetchSub } = useQuery({
+    queryKey: ["subscription-status"],
+    queryFn: () => apiFetch<any>("/subscriptions/status"),
   });
 
   const [settingsForm, setSettingsForm] = useState({
@@ -182,7 +191,29 @@ export function AdminDashboardPage() {
       refetchTournaments();
       setSelectedTournamentId(created.id);
     } catch (err: any) {
-      push({ title: "Error", description: err.message, variant: "error" });
+      push({ title: "Tournament Creation Blocked", description: err.message, variant: "error" });
+    }
+  };
+
+  const handleActivateLicense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>("/subscriptions/activate", {
+        method: "POST",
+        body: JSON.stringify({ license_key: licenseInput }),
+      });
+      if (res.remember_token) {
+        try {
+          window.localStorage?.setItem("cricpulse_sub_remember", res.remember_token);
+        } catch {
+          // ignore
+        }
+      }
+      setLicenseInput("");
+      push({ title: "Subscription Activated!", description: `${res.plan_name} remembered on this server.`, variant: "gold" });
+      refetchSub();
+    } catch (err: any) {
+      push({ title: "Activation Failed", description: err.message, variant: "error" });
     }
   };
 
@@ -209,7 +240,7 @@ export function AdminDashboardPage() {
     }
   };
 
-  const tabs: Array<{ id: AdminTab; label: string }> = [
+  const tabs: Array<{ id: AdminTab; label: string; superOnly?: boolean }> = [
     { id: "overview", label: "Overview" },
     { id: "teams", label: `Teams (${teams.length})` },
     { id: "players", label: `Players (${players.length})` },
@@ -217,26 +248,40 @@ export function AdminDashboardPage() {
     { id: "queue", label: "Queue & Users" },
     { id: "reports", label: "Reports & Audit" },
     { id: "system", label: "LAN & Backups" },
+    { id: "billing", label: "Subscription", superOnly: true },
+    { id: "guide", label: "User Guide", superOnly: true },
   ];
 
+  const visibleTabs = tabs.filter((t) => !t.superOnly || user?.role_name === "super_admin");
+
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-bold uppercase tracking-wider text-white">
-            Tournament Admin Headquarters
+          <h1 className="font-display text-3xl font-bold uppercase tracking-wider text-theme-primary">
+            {user?.role_name === "super_admin" ? "Super Admin Command Center" : "Operations Headquarters"}
           </h1>
-          <p className="text-xs text-slate-400">
-            Manage registrations, auction rules, player pools, reports, and system backups
+          <p className="text-xs text-theme-muted">
+            Manage registrations, auction rules, player pools, reports, subscriptions, and backups
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Select
-            className="w-60"
-            value={tId}
-            onChange={(e) => setSelectedTournamentId(Number(e.target.value))}
-          >
+        <div className="flex flex-wrap items-center gap-3">
+          {subStatus && (
+            <button
+              onClick={() => setTab(user?.role_name === "super_admin" ? "billing" : "overview")}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                subStatus.has_active_subscription
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                  : "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300"
+              }`}
+            >
+              {subStatus.has_active_subscription
+                ? `Plan: ${subStatus.license.plan_name} (${subStatus.license.days_remaining}d)`
+                : "No Active Subscription"}
+            </button>
+          )}
+          <Select className="w-60" value={tId} onChange={(e) => setSelectedTournamentId(Number(e.target.value))}>
             {tournaments.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -258,15 +303,15 @@ export function AdminDashboardPage() {
       </div>
 
       {/* Sub-navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
-        {tabs.map((t) => (
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border-color)] pb-3">
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`rounded-lg px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
               tab === t.id
-                ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                : "text-slate-400 hover:bg-slate-900 hover:text-white"
+                ? "bg-sky-500/15 text-sky-600 dark:text-cyan-300 border border-sky-500/40"
+                : "text-theme-secondary hover:bg-sky-500/10 hover:text-theme-primary"
             }`}
           >
             {t.label}
@@ -276,17 +321,17 @@ export function AdminDashboardPage() {
 
       {tab === "overview" && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             {[
-              ["Total Teams", summary?.total_teams ?? 0, "text-white"],
-              ["Approved Teams", summary?.approved_teams ?? 0, "text-emerald-400"],
-              ["Pending Teams", summary?.pending_teams ?? 0, "text-amber-400"],
-              ["Approved Players", summary?.approved_players ?? 0, "text-cyan-400"],
-              ["Pending Players", summary?.pending_players ?? 0, "text-amber-400"],
-              ["Total Spending", formatINR(summary?.total_auction_spending ?? 0, true), "text-purple-400"],
+              ["Total Teams", summary?.total_teams ?? 0, "text-theme-primary"],
+              ["Approved Teams", summary?.approved_teams ?? 0, "text-emerald-500"],
+              ["Pending Teams", summary?.pending_teams ?? 0, "text-amber-500"],
+              ["Approved Players", summary?.approved_players ?? 0, "text-sky-500"],
+              ["Pending Players", summary?.pending_players ?? 0, "text-amber-500"],
+              ["Total Spending", formatINR(summary?.total_auction_spending ?? 0, true), "text-purple-500"],
             ].map(([label, val, color]) => (
               <Card key={String(label)} className="p-4">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">{label}</div>
+                <div className="text-[11px] uppercase tracking-wider text-theme-muted">{label}</div>
                 <div className={`mt-1.5 font-mono text-2xl font-bold ${color}`}>{val}</div>
               </Card>
             ))}
@@ -294,19 +339,19 @@ export function AdminDashboardPage() {
 
           <div className="grid gap-4 sm:grid-cols-4">
             <Card className="p-4">
-              <div className="text-xs text-slate-400">Sold Players</div>
-              <div className="mt-1 font-mono text-3xl font-bold text-amber-400">{summary?.sold_players ?? 0}</div>
+              <div className="text-xs text-theme-muted">Sold Players</div>
+              <div className="mt-1 font-mono text-3xl font-bold text-amber-500">{summary?.sold_players ?? 0}</div>
             </Card>
             <Card className="p-4">
-              <div className="text-xs text-slate-400">Unsold Players</div>
-              <div className="mt-1 font-mono text-3xl font-bold text-rose-400">{summary?.unsold_players ?? 0}</div>
+              <div className="text-xs text-theme-muted">Unsold Players</div>
+              <div className="mt-1 font-mono text-3xl font-bold text-rose-500">{summary?.unsold_players ?? 0}</div>
             </Card>
             <Card className="p-4">
-              <div className="text-xs text-slate-400">Remaining in Pool</div>
-              <div className="mt-1 font-mono text-3xl font-bold text-cyan-300">{summary?.remaining_players ?? 0}</div>
+              <div className="text-xs text-theme-muted">Remaining in Pool</div>
+              <div className="mt-1 font-mono text-3xl font-bold text-sky-500">{summary?.remaining_players ?? 0}</div>
             </Card>
             <Card className="p-4">
-              <div className="text-xs text-slate-400">Auction Status</div>
+              <div className="text-xs text-theme-muted">Auction Status</div>
               <div className="mt-2"><StatusPill status={summary?.auction_status || "idle"} /></div>
             </Card>
           </div>
@@ -321,8 +366,8 @@ export function AdminDashboardPage() {
                 <div className="flex items-center gap-3">
                   <TeamCrest shortName={team.short_name} logoUrl={team.logo_url} primaryColor={team.primary_color} />
                   <div>
-                    <div className="font-display text-lg font-bold text-white">{team.name}</div>
-                    <div className="font-mono text-xs text-cyan-400">
+                    <div className="font-display text-lg font-bold text-theme-primary">{team.name}</div>
+                    <div className="font-mono text-xs text-sky-500">
                       {team.team_code} · {team.city}
                     </div>
                   </div>
@@ -330,28 +375,28 @@ export function AdminDashboardPage() {
                 <StatusPill status={team.status} />
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
+              <div className="surface-inset grid grid-cols-2 gap-2 rounded-lg p-3 text-xs">
                 <div>
-                  <span className="text-slate-400">Owner:</span>{" "}
-                  <span className="text-white font-medium">{team.owner_name}</span>
+                  <span className="text-theme-muted">Owner:</span>{" "}
+                  <span className="text-theme-primary font-medium">{team.owner_name}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Squad:</span>{" "}
-                  <span className="font-mono text-white">{team.players_count}</span>
+                  <span className="text-theme-muted">Squad:</span>{" "}
+                  <span className="font-mono text-theme-primary">{team.players_count}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Remaining:</span>{" "}
-                  <span className="font-mono text-emerald-400">{formatINR(team.remaining_purse, true)}</span>
+                  <span className="text-theme-muted">Remaining:</span>{" "}
+                  <span className="font-mono text-emerald-500">{formatINR(team.remaining_purse, true)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Bidders:</span>{" "}
-                  <span className="font-mono text-white">{team.bidders?.length ?? 0}</span>
+                  <span className="text-theme-muted">Bidders:</span>{" "}
+                  <span className="font-mono text-theme-primary">{team.bidders?.length ?? 0}</span>
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-2">
                 {team.qr_code_path && (
-                  <img src={team.qr_code_path} alt="QR" className="h-10 w-10 rounded bg-white p-0.5" />
+                  <img src={team.qr_code_path} alt="QR" className="h-10 w-10 rounded bg-white p-0.5 border border-slate-200" />
                 )}
                 <div className="ml-auto flex gap-2">
                   {team.status !== "approved" && (
@@ -381,8 +426,8 @@ export function AdminDashboardPage() {
               onChange={(e) => setPlayerSearch(e.target.value)}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400">
-                <FileSpreadsheet className="h-4 w-4 text-cyan-400" />
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs font-semibold text-theme-primary hover:border-sky-500">
+                <FileSpreadsheet className="h-4 w-4 text-sky-500" />
                 Import CSV
                 <input type="file" accept=".csv" className="hidden" onChange={handleCsvImport} />
               </label>
@@ -399,7 +444,7 @@ export function AdminDashboardPage() {
 
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/80 text-[11px] uppercase tracking-wider text-slate-400">
+              <thead className="border-b border-[var(--border-color)] text-[11px] uppercase tracking-wider text-theme-muted">
                 <tr>
                   <th className="p-3">Player</th>
                   <th className="p-3">Role / Class</th>
@@ -409,21 +454,21 @@ export function AdminDashboardPage() {
                   <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-color)]">
                 {players.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-900/50">
+                  <tr key={p.id}>
                     <td className="p-3">
                       <div className="flex items-center gap-3">
                         <PlayerAvatar name={p.full_name} photoUrl={p.photo_url} size="sm" />
                         <div>
-                          <div className="font-semibold text-white">{p.full_name}</div>
-                          <div className="font-mono text-[10px] text-cyan-400">{p.player_code} · {p.city}</div>
+                          <div className="font-semibold text-theme-primary">{p.full_name}</div>
+                          <div className="font-mono text-[10px] text-sky-500">{p.player_code} · {p.city}</div>
                         </div>
                       </div>
                     </td>
                     <td className="p-3">
-                      <div className="text-slate-200">{p.primary_role}</div>
-                      <div className="text-[10px] text-slate-400">{p.classification}</div>
+                      <div className="text-theme-primary">{p.primary_role}</div>
+                      <div className="text-[10px] text-theme-muted">{p.classification}</div>
                     </td>
                     <td className="p-3">
                       <Select
@@ -470,12 +515,12 @@ export function AdminDashboardPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Settings className="h-5 w-5 text-cyan-400" />
-              <h2 className="font-display text-xl font-bold uppercase text-white">Auction Rules &amp; Purse</h2>
+              <Settings className="h-5 w-5 text-sky-500" />
+              <h2 className="font-display text-xl font-bold uppercase text-theme-primary">Auction Rules &amp; Purse</h2>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Initial Team Purse (₹)</label>
+                <label className="mb-1 block text-xs text-theme-muted">Initial Team Purse (₹)</label>
                 <Input
                   type="number"
                   value={settingsForm.initial_purse}
@@ -483,7 +528,7 @@ export function AdminDashboardPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Countdown Seconds</label>
+                <label className="mb-1 block text-xs text-theme-muted">Countdown Seconds</label>
                 <Input
                   type="number"
                   value={settingsForm.countdown_seconds}
@@ -491,7 +536,7 @@ export function AdminDashboardPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Min Squad Size</label>
+                <label className="mb-1 block text-xs text-theme-muted">Min Squad Size</label>
                 <Input
                   type="number"
                   value={settingsForm.min_squad_size}
@@ -499,7 +544,7 @@ export function AdminDashboardPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Max Squad Size</label>
+                <label className="mb-1 block text-xs text-theme-muted">Max Squad Size</label>
                 <Input
                   type="number"
                   value={settingsForm.max_squad_size}
@@ -520,8 +565,8 @@ export function AdminDashboardPage() {
               Save Auction Rules
             </Button>
 
-            <div className="border-t border-slate-800 pt-4">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">Add Player Category</h3>
+            <div className="border-t border-[var(--border-color)] pt-4">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-theme-secondary">Add Player Category</h3>
               <div className="grid grid-cols-2 gap-2">
                 <Input placeholder="Name (e.g. U-19)" value={newCategory.name} onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })} />
                 <Input placeholder="Code (e.g. U19)" value={newCategory.code} onChange={(e) => setNewCategory({ ...newCategory, code: e.target.value })} />
@@ -546,7 +591,7 @@ export function AdminDashboardPage() {
           </Card>
 
           <Card className="p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold uppercase text-white">Create New Tournament</h2>
+            <h2 className="font-display text-xl font-bold uppercase text-theme-primary">Create New Tournament</h2>
             <form onSubmit={handleCreateTournament} className="space-y-3">
               <Input placeholder="Tournament Name" value={newTournament.name} onChange={(e) => setNewTournament({ ...newTournament, name: e.target.value })} required />
               <div className="grid grid-cols-2 gap-3">
@@ -566,9 +611,9 @@ export function AdminDashboardPage() {
       {tab === "queue" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold uppercase text-white">Auction Queue Management</h2>
-            <p className="text-xs text-slate-400">
-              Enqueue all approved players into the active auction session or jump straight to the Live Auction Console.
+            <h2 className="font-display text-xl font-bold uppercase text-theme-primary">Auction Queue Management</h2>
+            <p className="text-xs text-theme-muted">
+              Enqueue all approved players into the active auction session or open the Live Auction Console.
             </p>
             <Button variant="gold" onClick={handleBuildQueue}>
               <ListOrdered className="h-4 w-4" /> Build / Sync Approved Players Queue
@@ -577,8 +622,8 @@ export function AdminDashboardPage() {
 
           <Card className="p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-purple-400" />
-              <h2 className="font-display text-xl font-bold uppercase text-white">Create Staff / Operator Account</h2>
+              <Users className="h-5 w-5 text-purple-500" />
+              <h2 className="font-display text-xl font-bold uppercase text-theme-primary">Create User Account (5 Roles)</h2>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Input placeholder="Full Name" value={newUser.full_name} onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })} />
@@ -586,19 +631,19 @@ export function AdminDashboardPage() {
               <Input type="email" placeholder="Email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
               <Input type="password" placeholder="Password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
               <Select value={newUser.role_name} onChange={(e) => setNewUser({ ...newUser, role_name: e.target.value })} className="sm:col-span-2">
-                <option value="tournament_admin">Tournament Admin</option>
-                <option value="auctioneer">Auctioneer</option>
-                <option value="auction_operator">Auction Operator</option>
-                <option value="registration_manager">Registration Manager</option>
-                <option value="broadcast_operator">Broadcast Operator</option>
+                <option value="operator">Operator (Auction, Queue, Approvals &amp; OBS)</option>
+                <option value="team">Team (Franchise Owner &amp; Bidder)</option>
+                <option value="player">Player</option>
+                <option value="viewer">Viewer</option>
+                {user?.role_name === "super_admin" && <option value="super_admin">Super Admin</option>}
               </Select>
             </div>
             <Button
               onClick={async () => {
                 try {
                   await apiFetch("/auth/users", { method: "POST", body: JSON.stringify(newUser) });
-                  push({ title: "Staff Account Created", description: newUser.username, variant: "success" });
-                  setNewUser({ full_name: "", username: "", email: "", password: "", role_name: "auction_operator" });
+                  push({ title: "Account Created", description: newUser.username, variant: "success" });
+                  setNewUser({ full_name: "", username: "", email: "", password: "", role_name: "operator" });
                 } catch (err: any) {
                   push({ title: "Failed", description: err.message, variant: "error" });
                 }
@@ -615,8 +660,8 @@ export function AdminDashboardPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="p-6">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase text-white">
-                  <TrendingUp className="h-5 w-5 text-cyan-400" /> Team Spending Breakdown
+                <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase text-theme-primary">
+                  <TrendingUp className="h-5 w-5 text-sky-500" /> Team Spending Breakdown
                 </h2>
                 <Button size="sm" variant="ghost" onClick={() => refetchReports()}>Refresh</Button>
               </div>
@@ -624,12 +669,12 @@ export function AdminDashboardPage() {
                 {(reports?.team_spending || []).map((ts: any) => (
                   <div key={ts.team_id} className="space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="font-semibold text-white">{ts.name} ({ts.players_count})</span>
-                      <span className="font-mono text-amber-300">
+                      <span className="font-semibold text-theme-primary">{ts.name} ({ts.players_count})</span>
+                      <span className="font-mono text-amber-500">
                         {formatINR(ts.spent_purse, true)} / {formatINR(ts.initial_purse, true)} ({ts.utilization_pct}%)
                       </span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-slate-500/20 overflow-hidden">
                       <div className="h-full rounded-full" style={{ width: `${ts.utilization_pct}%`, backgroundColor: ts.primary_color }} />
                     </div>
                   </div>
@@ -638,23 +683,23 @@ export function AdminDashboardPage() {
             </Card>
 
             <Card className="p-6">
-              <h2 className="mb-4 font-display text-xl font-bold uppercase text-white">
+              <h2 className="mb-4 font-display text-xl font-bold uppercase text-theme-primary">
                 Confirmed Auction Transactions
               </h2>
               <div className="max-h-64 overflow-y-auto space-y-2">
                 {(reports?.purchase_history || []).length === 0 ? (
-                  <p className="text-xs text-slate-400">No finalized player sales yet.</p>
+                  <p className="text-xs text-theme-muted">No finalized player sales yet.</p>
                 ) : (
                   reports.purchase_history.map((h: any) => (
-                    <div key={h.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
+                    <div key={h.id} className="surface-inset flex items-center justify-between rounded-lg px-3 py-2 text-xs">
                       <div>
-                        <div className="font-semibold text-white">{h.player_name}</div>
-                        <div className="text-[10px] text-slate-400">{h.winning_team_name || "UNSOLD"}</div>
+                        <div className="font-semibold text-theme-primary">{h.player_name}</div>
+                        <div className="text-[10px] text-theme-muted">{h.winning_team_name || "UNSOLD"}</div>
                       </div>
                       <div className="text-right">
                         <StatusPill status={h.status} />
                         {h.status === "sold" && (
-                          <div className="mt-1 font-mono font-bold text-amber-300">{formatINR(h.final_price)}</div>
+                          <div className="mt-1 font-mono font-bold text-amber-500">{formatINR(h.final_price)}</div>
                         )}
                       </div>
                     </div>
@@ -665,17 +710,17 @@ export function AdminDashboardPage() {
           </div>
 
           <Card className="p-6">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-xl font-bold uppercase text-white">
-              <ShieldAlert className="h-5 w-5 text-purple-400" /> System Audit Log
+            <h2 className="mb-3 flex items-center gap-2 font-display text-xl font-bold uppercase text-theme-primary">
+              <ShieldAlert className="h-5 w-5 text-purple-500" /> System Audit Log
             </h2>
             <div className="max-h-64 overflow-y-auto space-y-1.5 text-xs">
               {auditLogs.map((log) => (
-                <div key={log.id} className="flex items-center justify-between rounded border border-slate-800/70 bg-slate-950/60 px-3 py-2">
+                <div key={log.id} className="surface-inset flex items-center justify-between rounded px-3 py-2">
                   <div>
-                    <span className="font-mono text-cyan-300">{log.action}</span> ·{" "}
-                    <span className="text-slate-300">{log.entity_type} #{log.entity_id}</span>
+                    <span className="font-mono text-sky-500">{log.action}</span> ·{" "}
+                    <span className="text-theme-primary">{log.entity_type} #{log.entity_id}</span>
                   </div>
-                  <div className="text-slate-400">
+                  <div className="text-theme-muted">
                     {log.user_name} · {new Date(log.created_at).toLocaleTimeString()}
                   </div>
                 </div>
@@ -688,13 +733,13 @@ export function AdminDashboardPage() {
       {tab === "system" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold uppercase text-white">Local Network (LAN) Access</h2>
-            <p className="text-xs text-slate-400">
-              Share these URLs with teams, auctioneers, projectors, and OBS machines connected to the same Wi-Fi/LAN (zero internet required):
+            <h2 className="font-display text-xl font-bold uppercase text-theme-primary">Local Network (LAN) Access</h2>
+            <p className="text-xs text-theme-muted">
+              Share these URLs with teams, operators, projectors, and OBS machines on the same Wi-Fi/LAN:
             </p>
             <div className="space-y-2">
               {(networkInfo?.lan_ips || ["127.0.0.1"]).map((ip: string) => (
-                <div key={ip} className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 font-mono text-sm text-cyan-300">
+                <div key={ip} className="rounded-lg border border-sky-500/35 bg-sky-500/10 p-3 font-mono text-sm text-sky-600 dark:text-cyan-300">
                   http://{ip}:{window.location.port || networkInfo?.backend_port || 8000}
                 </div>
               ))}
@@ -703,8 +748,8 @@ export function AdminDashboardPage() {
 
           <Card className="p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase text-white">
-                <DatabaseBackup className="h-5 w-5 text-amber-400" /> Database Backups
+              <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase text-theme-primary">
+                <DatabaseBackup className="h-5 w-5 text-amber-500" /> Database Backups
               </h2>
               <Button variant="gold" size="sm" onClick={handleCreateBackup}>
                 Create Backup Now
@@ -712,13 +757,13 @@ export function AdminDashboardPage() {
             </div>
             <div className="space-y-2 max-h-60 overflow-y-auto">
               {backups.length === 0 ? (
-                <p className="text-xs text-slate-400">No backups created yet.</p>
+                <p className="text-xs text-theme-muted">No backups created yet.</p>
               ) : (
                 backups.map((b) => (
-                  <div key={b.filename} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
+                  <div key={b.filename} className="surface-inset flex items-center justify-between rounded-lg p-3 text-xs">
                     <div>
-                      <div className="font-mono text-white">{b.filename}</div>
-                      <div className="text-[10px] text-slate-400">{(b.size_bytes / 1024).toFixed(1)} KB</div>
+                      <div className="font-mono text-theme-primary">{b.filename}</div>
+                      <div className="text-[10px] text-theme-muted">{(b.size_bytes / 1024).toFixed(1)} KB</div>
                     </div>
                     {user?.role_name === "super_admin" && (
                       <Button size="sm" variant="outline" onClick={() => handleRestoreBackup(b.filename)}>
@@ -730,6 +775,111 @@ export function AdminDashboardPage() {
               )}
             </div>
           </Card>
+        </div>
+      )}
+
+      {/* SUPER ADMIN: SUBSCRIPTION & LICENSING */}
+      {tab === "billing" && user?.role_name === "super_admin" && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card glow className="p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">
+                <CreditCard className="h-5 w-5 text-amber-500" /> Active Server Subscription
+              </h2>
+              <Link to="/seller">
+                <Button variant="gold" size="sm">Open Seller Store</Button>
+              </Link>
+            </div>
+
+            {subStatus?.has_active_subscription && subStatus.license ? (
+              <div className="surface-inset rounded-xl p-4 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-theme-muted">Plan Name</span>
+                  <strong className="text-theme-primary">{subStatus.license.plan_name}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-theme-muted">License Key</span>
+                  <span className="font-mono font-bold text-sky-500">{subStatus.license.license_key}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-theme-muted">Organization</span>
+                  <span className="text-theme-primary">{subStatus.license.organization_name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-theme-muted">Remembered User</span>
+                  <span className="text-emerald-500 font-semibold">
+                    {subStatus.remembered_user?.full_name || subStatus.license.buyer_name}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-theme-muted">Expires In</span>
+                  <span className="font-mono text-amber-500 font-bold">{subStatus.license.days_remaining} days</span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-500">
+                No active subscription found on this server. Purchase a plan on the Seller Store or activate a license key on the right.
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-6 space-y-4">
+            <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">
+              <Key className="h-5 w-5 text-sky-500" /> Activate License Key
+            </h2>
+            <p className="text-xs text-theme-muted">
+              Paste a license key purchased from the Seller page. Once activated, the server remembers your Super Admin account automatically.
+            </p>
+            <form onSubmit={handleActivateLicense} className="space-y-3">
+              <Input
+                placeholder="e.g. CRIC-DIST-XXXX-XXXX"
+                value={licenseInput}
+                onChange={(e) => setLicenseInput(e.target.value)}
+                required
+              />
+              <Button type="submit" variant="primary">Activate &amp; Remember License</Button>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {/* SUPER ADMIN: INTERACTIVE USER GUIDE */}
+      {tab === "guide" && user?.role_name === "super_admin" && (
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {[
+            {
+              title: "1. Subscription & Remembered License",
+              body: "Purchase a plan on Plans & Seller (/seller) or enter a license key in the Subscription tab. The server binds the license to your Super Admin account and persists a remember token across restarts and offline LAN days.",
+            },
+            {
+              title: "2. Simplified 5-Role System",
+              body: "Super Admin (full platform + billing + backups + guide), Operator (auctioneer controls, queue, undo, approvals, OBS), Team (franchise owner + live bidding pad + sub-bidders), Player (profile + QR + status), and Viewer (public display).",
+            },
+            {
+              title: "3. Pre-Auction Setup Checklist",
+              body: "1) Verify Teams in the Teams tab and Approve them (allocates initial purse). 2) Verify Players, assign base prices/categories (or bulk import CSV), and Approve them. 3) Click 'Enqueue All Approved' to populate the live auction queue.",
+            },
+            {
+              title: "4. Conducting Live Bidding & Undo",
+              body: "Open Auction Console (/auction/operator), click Start Bidding, then teams bid from Team Portal (/team) or Operator records floor paddles. Use DECLARE SOLD / MARK UNSOLD to settle, or Undo to reverse the last bid or refund a mistaken SOLD.",
+            },
+            {
+              title: "5. Projector & OBS Broadcast Overlays",
+              body: "Open /display/1 fullscreen on the venue projector. In Broadcast / OBS (/broadcast), copy any of the 6 transparent 1920x1080 Browser Source URLs directly into OBS Studio with zero custom CSS needed.",
+            },
+            {
+              title: "6. Offline LAN & Disaster Recovery",
+              body: "Run ./scripts/start_local.sh on the host laptop. Share the LAN IP from LAN & Backups with all tables. Take regular SQLite backups inside LAN & Backups before and during the auction.",
+            },
+          ].map((sec) => (
+            <Card key={sec.title} className="p-5 space-y-2">
+              <div className="flex items-center gap-2 font-display text-lg font-bold text-theme-primary">
+                <BookOpen className="h-4 w-4 text-sky-500 shrink-0" />
+                {sec.title}
+              </div>
+              <p className="text-xs leading-relaxed text-theme-secondary">{sec.body}</p>
+            </Card>
+          ))}
         </div>
       )}
     </div>

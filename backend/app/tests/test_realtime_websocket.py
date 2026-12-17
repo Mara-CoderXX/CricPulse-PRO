@@ -2,7 +2,7 @@ from app.tests.helpers import login_as
 
 
 def test_websocket_multiple_clients_live_updates_and_reconnect_recovery(client):
-    auctioneer_headers = login_as(client, "auctioneer")
+    auctioneer_headers = login_as(client, "operator")
     bidder_rs = login_as(client, "bidder_rs")
 
     # Ensure auction is live with an active player

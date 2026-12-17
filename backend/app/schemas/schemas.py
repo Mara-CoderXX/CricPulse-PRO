@@ -229,3 +229,18 @@ class BidPlaceRequest(BaseModel):
 class OverlayUpdateRequest(BaseModel):
     active_overlay: str  # intro, live, sold, unsold, team, summary
     overlay_team_id: Optional[int] = None
+
+
+# --- Subscriptions & Seller ---
+class PurchaseSubscriptionRequest(BaseModel):
+    plan_code: str
+    buyer_name: str = Field(..., min_length=2, max_length=150)
+    buyer_email: LocalEmail
+    organization_name: str = Field(..., min_length=2, max_length=200)
+    payment_method: str = "upi_card"
+    device_label: Optional[str] = "Primary Auction Server"
+
+
+class ActivateLicenseRequest(BaseModel):
+    license_key: str = Field(..., min_length=6, max_length=64)
+    device_label: Optional[str] = "Primary Auction Server"

@@ -23,11 +23,11 @@ def test_team_registration_duplicate_and_approval_workflow(client):
     dup = client.post("/api/teams/register", json=payload)
     assert dup.status_code == 409
 
-    # Registration manager approves team
-    reg_headers = login_as(client, "registrar")
+    # Operator approves team
+    op_headers = login_as(client, "operator")
     approved = client.post(
         f"/api/teams/{team['id']}/decision",
-        headers=reg_headers,
+        headers=op_headers,
         json={"decision": "approved"},
     )
     assert approved.status_code == 200
@@ -57,11 +57,11 @@ def test_player_registration_duplicate_and_approval_workflow(client):
     dup = client.post("/api/players/register", json=payload)
     assert dup.status_code == 409
 
-    # Admin approves and sets base price
-    admin_headers = login_as(client, "tadmin")
+    # Operator approves and sets base price
+    op_headers = login_as(client, "operator")
     dec = client.post(
         f"/api/players/{player['id']}/decision",
-        headers=admin_headers,
+        headers=op_headers,
         json={"decision": "approved", "base_price": 300000},
     )
     assert dec.status_code == 200

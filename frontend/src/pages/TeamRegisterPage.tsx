@@ -70,18 +70,18 @@ export function TeamRegisterPage() {
       <div className="mx-auto max-w-xl py-8">
         <Card glow className="p-8 text-center space-y-4">
           <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
-          <h1 className="font-display text-3xl font-bold text-white">Team Application Received!</h1>
-          <p className="text-sm text-slate-300">
-            Your franchise application is pending Tournament Admin verification. Save your unique IDs below.
+          <h1 className="font-display text-3xl font-bold text-theme-primary">Team Application Received!</h1>
+          <p className="text-sm text-theme-secondary">
+            Your franchise application is pending Operator verification. Save your unique IDs below.
           </p>
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-left">
+          <div className="surface-inset grid grid-cols-2 gap-3 rounded-xl p-4 text-left">
             <div>
-              <div className="text-[11px] uppercase text-slate-400">Registration ID</div>
-              <div className="font-mono text-sm font-bold text-cyan-300">{submittedTeam.registration_code}</div>
+              <div className="text-[11px] uppercase text-theme-muted">Registration ID</div>
+              <div className="font-mono text-sm font-bold text-sky-500">{submittedTeam.registration_code}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase text-slate-400">Team Code</div>
-              <div className="font-mono text-sm font-bold text-amber-300">{submittedTeam.team_code}</div>
+              <div className="text-[11px] uppercase text-theme-muted">Team Code</div>
+              <div className="font-mono text-sm font-bold text-amber-500">{submittedTeam.team_code}</div>
             </div>
           </div>
           {submittedTeam.qr_code_path && (
@@ -100,14 +100,14 @@ export function TeamRegisterPage() {
     <div className="mx-auto max-w-3xl py-4">
       <Card glow className="p-6 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-500/20 text-purple-400">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-500/15 text-purple-500">
             <Shield className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-white">
+            <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-theme-primary">
               Franchise Team Registration Portal
             </h1>
-            <p className="text-xs text-slate-400">Submit team details to enter the official auction pool</p>
+            <p className="text-xs text-theme-muted">Submit team details to enter the official auction pool</p>
           </div>
         </div>
 

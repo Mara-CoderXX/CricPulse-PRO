@@ -83,7 +83,7 @@ def list_players(
 @router.get("/export-csv")
 def export_players_csv(
     tournament_id: Optional[int] = None,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "registration_manager")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     q = db.query(Player)
@@ -228,7 +228,7 @@ def review_player(
     player_id: int,
     payload: ApprovalDecision,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "registration_manager")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     player = db.query(Player).filter(Player.id == player_id).first()
@@ -298,7 +298,7 @@ def update_player(
         raise HTTPException(status_code=404, detail="Player not found")
 
     role_name = current_user.role.name
-    if role_name not in {"super_admin", "tournament_admin", "registration_manager"} and player.user_id != current_user.id:
+    if role_name not in {"super_admin", "operator"} and player.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorised to edit this player")
 
     updates = payload.model_dump(exclude_unset=True)
@@ -325,7 +325,7 @@ async def upload_player_photo(
     if not player:
         raise HTTPException(status_code=404, detail="Player not found")
     role_name = current_user.role.name
-    if role_name not in {"super_admin", "tournament_admin", "registration_manager"} and player.user_id != current_user.id:
+    if role_name not in {"super_admin", "operator"} and player.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorised")
     url = await save_uploaded_file(file, "players", allow_pdf=False)
     player.photo_url = url
@@ -337,7 +337,7 @@ async def upload_player_photo(
 async def import_players_csv(
     tournament_id: int,
     file: UploadFile = File(...),
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     tournament = db.query(Tournament).filter(Tournament.id == tournament_id).first()

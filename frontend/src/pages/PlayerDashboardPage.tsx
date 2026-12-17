@@ -50,17 +50,17 @@ export function PlayerDashboardPage() {
             <PlayerAvatar name={player.full_name} photoUrl={player.photo_url} role={player.primary_role} size="lg" />
             <div>
               <div className="flex items-center gap-2.5">
-                <h1 className="font-display text-3xl font-bold text-white">{player.full_name}</h1>
+                <h1 className="font-display text-3xl font-bold text-theme-primary">{player.full_name}</h1>
                 <StatusPill status={player.status} />
               </div>
-              <div className="mt-1 font-mono text-xs text-cyan-400">
+              <div className="mt-1 font-mono text-xs text-sky-500">
                 {player.player_code} · Reg: {player.registration_code}
               </div>
-              <p className="mt-1 text-sm text-slate-300">
+              <p className="mt-1 text-sm text-theme-secondary">
                 {player.primary_role} · {player.batting_style} · {player.city}
               </p>
-              <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-400">
-                <Upload className="h-3.5 w-3.5 text-cyan-400" /> Upload Photo
+              <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-theme-primary hover:border-sky-500">
+                <Upload className="h-3.5 w-3.5 text-sky-500" /> Upload Photo
                 <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
               </label>
             </div>
@@ -75,39 +75,39 @@ export function PlayerDashboardPage() {
         </div>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="text-xs text-slate-400">Assigned Base Price</div>
-            <div className="mt-1 font-mono text-2xl font-bold text-cyan-300">{formatINR(player.base_price)}</div>
+          <div className="surface-inset rounded-xl p-4">
+            <div className="text-xs text-theme-muted">Assigned Base Price</div>
+            <div className="mt-1 font-mono text-2xl font-bold text-sky-500">{formatINR(player.base_price)}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="text-xs text-slate-400">Category</div>
-            <div className="mt-1 font-display text-xl font-bold text-white">
+          <div className="surface-inset rounded-xl p-4">
+            <div className="text-xs text-theme-muted">Category</div>
+            <div className="mt-1 font-display text-xl font-bold text-theme-primary">
               {player.category_name || player.preferred_category || "Standard Pool"}
             </div>
           </div>
-          <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4">
-            <div className="text-xs text-amber-300">Auction Outcome</div>
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
+            <div className="text-xs text-amber-600 dark:text-amber-300">Auction Outcome</div>
             {player.status === "sold" ? (
-              <div className="mt-1 flex items-center gap-2 font-display text-xl font-bold text-amber-300">
+              <div className="mt-1 flex items-center gap-2 font-display text-xl font-bold text-amber-600 dark:text-amber-300">
                 <Trophy className="h-5 w-5" />
                 {player.sold_team_name} · {formatINR(player.sold_price)}
               </div>
             ) : (
-              <div className="mt-1 font-display text-xl font-bold uppercase text-white">{player.status}</div>
+              <div className="mt-1 font-display text-xl font-bold uppercase text-theme-primary">{player.status}</div>
             )}
           </div>
         </div>
       </Card>
 
       <Card className="p-6">
-        <h2 className="mb-4 flex items-center gap-2 font-display text-xl font-bold uppercase text-white">
-          <Award className="h-5 w-5 text-purple-400" /> Verified Career Statistics
+        <h2 className="mb-4 flex items-center gap-2 font-display text-xl font-bold uppercase text-theme-primary">
+          <Award className="h-5 w-5 text-purple-500" /> Verified Career Statistics
         </h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {Object.entries(player.stats_json || {}).map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">{k.replace(/_/g, " ")}</div>
-              <div className="mt-1 font-mono text-lg font-bold text-white">{String(v)}</div>
+            <div key={k} className="surface-inset rounded-lg p-3">
+              <div className="text-[10px] uppercase tracking-wider text-theme-muted">{k.replace(/_/g, " ")}</div>
+              <div className="mt-1 font-mono text-lg font-bold text-theme-primary">{String(v)}</div>
             </div>
           ))}
         </div>

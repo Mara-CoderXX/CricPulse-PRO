@@ -115,10 +115,10 @@ export function TeamDashboardPage() {
             />
             <div>
               <div className="flex items-center gap-2.5">
-                <h1 className="font-display text-3xl font-bold text-white">{teamDetail.name}</h1>
+                <h1 className="font-display text-3xl font-bold text-theme-primary">{teamDetail.name}</h1>
                 <StatusPill status={teamDetail.status} />
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-theme-muted">
                 Owner: {teamDetail.owner_name} · {teamDetail.city} · Code: {teamDetail.team_code}
               </p>
             </div>
@@ -138,23 +138,23 @@ export function TeamDashboardPage() {
         </div>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="text-[11px] uppercase text-slate-400">Initial Purse</div>
-            <div className="mt-1 font-mono text-xl font-bold text-white">{formatINR(teamDetail.initial_purse)}</div>
+          <div className="surface-inset rounded-xl p-4">
+            <div className="text-[11px] uppercase text-theme-muted">Initial Purse</div>
+            <div className="mt-1 font-mono text-xl font-bold text-theme-primary">{formatINR(teamDetail.initial_purse)}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="text-[11px] uppercase text-slate-400">Remaining Purse</div>
-            <div className="mt-1 font-mono text-xl font-bold text-emerald-400">{formatINR(teamDetail.remaining_purse)}</div>
+          <div className="surface-inset rounded-xl p-4">
+            <div className="text-[11px] uppercase text-theme-muted">Remaining Purse</div>
+            <div className="mt-1 font-mono text-xl font-bold text-emerald-500">{formatINR(teamDetail.remaining_purse)}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="text-[11px] uppercase text-slate-400">Amount Spent</div>
-            <div className="mt-1 font-mono text-xl font-bold text-amber-300">{formatINR(teamDetail.spent_purse)}</div>
+          <div className="surface-inset rounded-xl p-4">
+            <div className="text-[11px] uppercase text-theme-muted">Amount Spent</div>
+            <div className="mt-1 font-mono text-xl font-bold text-amber-500">{formatINR(teamDetail.spent_purse)}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="text-[11px] uppercase text-slate-400">Squad Slots</div>
-            <div className="mt-1 font-mono text-xl font-bold text-cyan-300">
+          <div className="surface-inset rounded-xl p-4">
+            <div className="text-[11px] uppercase text-theme-muted">Squad Slots</div>
+            <div className="mt-1 font-mono text-xl font-bold text-sky-500">
               {teamDetail.players_count} / {state?.settings.max_squad_size ?? 18}
-              <span className="ml-2 text-xs text-slate-400">
+              <span className="ml-2 text-xs text-theme-muted">
                 ({Math.max(0, (state?.settings.max_squad_size ?? 18) - teamDetail.players_count)} left)
               </span>
             </div>
@@ -166,8 +166,8 @@ export function TeamDashboardPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card glow className="lg:col-span-2 p-6">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase text-white">
-              <Gavel className="h-5 w-5 text-amber-400" /> Live Team Bidding Pad
+            <h2 className="flex items-center gap-2 font-display text-xl font-bold uppercase text-theme-primary">
+              <Gavel className="h-5 w-5 text-amber-500" /> Live Team Bidding Pad
             </h2>
             <StatusPill status={state?.status || "idle"} />
           </div>
@@ -182,18 +182,18 @@ export function TeamDashboardPage() {
                   size="lg"
                 />
                 <div>
-                  <div className="font-mono text-xs text-cyan-400">{state.current_player.player_code}</div>
-                  <div className="font-display text-2xl font-bold text-white">{state.current_player.full_name}</div>
-                  <div className="text-xs text-slate-300">
+                  <div className="font-mono text-xs text-sky-500">{state.current_player.player_code}</div>
+                  <div className="font-display text-2xl font-bold text-theme-primary">{state.current_player.full_name}</div>
+                  <div className="text-xs text-theme-secondary">
                     {state.current_player.primary_role} · Base: {formatINR(state.current_player.base_price)}
                   </div>
-                  <div className="mt-2 font-mono text-lg font-bold text-amber-300">
+                  <div className="mt-2 font-mono text-lg font-bold text-amber-500">
                     {state.current_bid ? `Current Bid: ${formatINR(state.current_bid)}` : "Opening Bid Open"}
                   </div>
                   {state.current_bidder_team && (
-                    <div className="text-xs text-slate-300">
+                    <div className="text-xs text-theme-secondary">
                       Highest Bidder:{" "}
-                      <strong className={isHighestBidder ? "text-emerald-400" : "text-white"}>
+                      <strong className={isHighestBidder ? "text-emerald-500" : "text-theme-primary"}>
                         {state.current_bidder_team.name} {isHighestBidder ? "(YOU)" : ""}
                       </strong>
                     </div>
@@ -243,7 +243,7 @@ export function TeamDashboardPage() {
               </div>
             ))}
           </div>
-          {(user?.role_name === "team_owner" || user?.role_name === "super_admin") && (
+          {(user?.role_name === "team" || user?.role_name === "super_admin") && (
             <form onSubmit={handleNominateBidder} className="space-y-2 border-t border-slate-800 pt-3">
               <div className="text-[11px] font-bold uppercase text-slate-300">Nominate Bidder</div>
               <Input placeholder="Full Name" value={bidderForm.bidder_name} onChange={(e) => setBidderForm({ ...bidderForm, bidder_name: e.target.value })} required />

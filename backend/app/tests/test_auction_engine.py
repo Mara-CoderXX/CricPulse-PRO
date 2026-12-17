@@ -4,7 +4,7 @@ from app.tests.helpers import login_as
 
 def test_full_auction_bidding_purse_sold_unsold_and_undo_lifecycle(client):
     operator_headers = login_as(client, "operator")
-    auctioneer_headers = login_as(client, "auctioneer")
+    auctioneer_headers = operator_headers
     bidder_rs = login_as(client, "bidder_rs")
     bidder_dt = login_as(client, "bidder_dt")
     player_headers = login_as(client, "player1")
@@ -116,8 +116,8 @@ def test_full_auction_bidding_purse_sold_unsold_and_undo_lifecycle(client):
 def test_simultaneous_bids_and_reports_consistency(client):
     from concurrent.futures import ThreadPoolExecutor
 
-    auctioneer_headers = login_as(client, "auctioneer")
-    admin_headers = login_as(client, "tadmin")
+    auctioneer_headers = login_as(client, "operator")
+    admin_headers = login_as(client, "superadmin")
     bidder_rs = login_as(client, "bidder_rs")
     bidder_dt = login_as(client, "bidder_dt")
 

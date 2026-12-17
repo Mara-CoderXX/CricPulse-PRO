@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/useAuthStore";
+import "@/stores/useThemeStore";
 import { Layout } from "@/components/Layout";
 import { ToastContainer } from "@/components/BroadcastCards";
 import { LiveHubPage } from "@/pages/LiveHubPage";
@@ -15,6 +16,7 @@ import { AuctionOperatorPage } from "@/pages/AuctionOperatorPage";
 import { PublicDisplayPage } from "@/pages/PublicDisplayPage";
 import { BroadcastControlPage } from "@/pages/BroadcastControlPage";
 import { ObsOverlayPage } from "@/pages/ObsOverlaysPage";
+import { SellerPage } from "@/pages/SellerPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -67,12 +69,13 @@ export function AppRoutes() {
       <Route path="/forgot-password" element={<Layout><ForgotPasswordPage /></Layout>} />
       <Route path="/register/team" element={<Layout><TeamRegisterPage /></Layout>} />
       <Route path="/register/player" element={<Layout><PlayerRegisterPage /></Layout>} />
+      <Route path="/seller" element={<Layout><SellerPage /></Layout>} />
 
       <Route
         path="/admin"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "tournament_admin", "registration_manager"]}>
+            <ProtectedRoute roles={["super_admin", "operator"]}>
               <AdminDashboardPage />
             </ProtectedRoute>
           </Layout>
@@ -82,7 +85,7 @@ export function AppRoutes() {
         path="/auction/operator"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "tournament_admin", "auctioneer", "auction_operator"]}>
+            <ProtectedRoute roles={["super_admin", "operator"]}>
               <AuctionOperatorPage />
             </ProtectedRoute>
           </Layout>
@@ -92,7 +95,7 @@ export function AppRoutes() {
         path="/team"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "team_owner", "team_bidder"]}>
+            <ProtectedRoute roles={["super_admin", "team"]}>
               <TeamDashboardPage />
             </ProtectedRoute>
           </Layout>
@@ -112,7 +115,7 @@ export function AppRoutes() {
         path="/broadcast"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "tournament_admin", "broadcast_operator", "auction_operator"]}>
+            <ProtectedRoute roles={["super_admin", "operator"]}>
               <BroadcastControlPage />
             </ProtectedRoute>
           </Layout>

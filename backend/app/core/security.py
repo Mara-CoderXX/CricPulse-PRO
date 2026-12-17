@@ -8,78 +8,42 @@ from app.core.config import get_settings
 settings = get_settings()
 
 
-# Canonical 10-role RBAC matrix
+# Streamlined 5-role RBAC matrix
 ROLE_DEFINITIONS: Dict[str, Dict] = {
     "super_admin": {
         "display_name": "Super Admin",
-        "description": "Complete platform control across all tournaments, admins, settings, and logs.",
+        "description": "Complete platform control: subscriptions, tournaments, users, backups, and user guide.",
         "permissions": ["*"],
     },
-    "tournament_admin": {
-        "display_name": "Tournament Admin",
-        "description": "Manage tournaments, approvals, categories, rules, schedules, and operators.",
+    "operator": {
+        "display_name": "Operator",
+        "description": "Unified tournament operations: auctioneer controls, queue, undo, approvals, and OBS broadcast.",
         "permissions": [
             "tournament.manage", "team.approve", "team.manage", "player.approve",
-            "player.manage", "auction.configure", "auction.control", "reports.view",
-            "audit.view", "registration.review", "broadcast.control",
+            "player.manage", "auction.configure", "auction.control", "auction.conduct",
+            "auction.queue", "auction.undo", "auction.pause", "auction.next",
+            "auction.bid.manual", "auction.sold", "auction.unsold",
+            "registration.review", "broadcast.control", "reports.view", "audit.view",
         ],
     },
-    "auctioneer": {
-        "display_name": "Auctioneer",
-        "description": "Conduct live auction, announce bids, control bidding, declare SOLD/UNSOLD.",
-        "permissions": [
-            "auction.conduct", "auction.bid.manual", "auction.sold", "auction.unsold",
-            "auction.next", "auction.pause", "reports.view",
-        ],
-    },
-    "auction_operator": {
-        "display_name": "Auction Operator",
-        "description": "Manage live auction interface, queue, monitor bids, and undo actions.",
-        "permissions": [
-            "auction.conduct", "auction.queue", "auction.undo", "auction.pause",
-            "auction.next", "auction.bid.manual", "auction.sold", "auction.unsold",
-            "reports.view",
-        ],
-    },
-    "team_owner": {
-        "display_name": "Team Owner",
-        "description": "Register and manage team, monitor purse, view squad, nominate authorised bidders.",
+    "team": {
+        "display_name": "Team",
+        "description": "Franchise owner & authorised bidder: manage team, purse, squad, sub-bidders, and live bidding.",
         "permissions": [
             "team.register", "team.self.manage", "team.bidder.nominate",
-            "auction.view", "reports.view.team",
-        ],
-    },
-    "team_bidder": {
-        "display_name": "Team Bidder",
-        "description": "Participate in live bidding for assigned team within available purse.",
-        "permissions": [
             "auction.bid.place", "auction.view", "reports.view.team",
         ],
     },
     "player": {
         "display_name": "Player",
-        "description": "Register profile, upload stats/docs, track approval and auction result.",
+        "description": "Register profile, upload stats/photo, track approval and final auction purchase.",
         "permissions": [
             "player.register", "player.self.manage", "auction.view",
         ],
     },
-    "registration_manager": {
-        "display_name": "Registration Manager",
-        "description": "Review submitted player and team applications and verify documents.",
-        "permissions": [
-            "registration.review", "team.approve", "player.approve", "reports.view",
-        ],
-    },
-    "broadcast_operator": {
-        "display_name": "Broadcast Operator",
-        "description": "Control OBS browser overlays, player intro, SOLD/UNSOLD and team graphics.",
-        "permissions": [
-            "broadcast.control", "auction.view",
-        ],
-    },
     "viewer": {
         "display_name": "Viewer",
-        "description": "Read-only public view of live auction, players, and sold history.",
+        "description": "Public read-only view of live auction, players, and franchise standings.",
         "permissions": [
             "auction.view",
         ],

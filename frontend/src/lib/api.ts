@@ -9,7 +9,19 @@ export class ApiError extends Error {
 }
 
 export function getAuthToken(): string | null {
-  return localStorage.getItem("cricpulse_token");
+  try {
+    return window.localStorage?.getItem("cricpulse_token") ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function getRememberToken(): string | null {
+  try {
+    return window.localStorage?.getItem("cricpulse_sub_remember") ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function apiFetch<T = any>(
@@ -17,12 +29,16 @@ export async function apiFetch<T = any>(
   options: RequestInit = {}
 ): Promise<T> {
   const token = getAuthToken();
+  const rememberToken = getRememberToken();
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (rememberToken) {
+    headers.set("X-Remember-Token", rememberToken);
   }
 
   const res = await fetch(`${API_BASE}${path}`, {

@@ -34,6 +34,10 @@ from app.models.system import (
     Notification,
     AuditLog,
 )
+from app.models.subscription import (
+    SubscriptionPlan,
+    SubscriptionLicense,
+)
 
 __all__ = [
     "Base",
@@ -60,4 +64,6 @@ __all__ = [
     "PurseTransaction",
     "Notification",
     "AuditLog",
+    "SubscriptionPlan",
+    "SubscriptionLicense",
 ]

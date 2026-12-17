@@ -4,6 +4,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_user, require_roles
+from app.api.routes.subscriptions import require_active_subscription
 from app.core.database import get_db
 from app.models.auth import User
 from app.models.auction import AuctionResult, AuctionSession
@@ -81,9 +82,10 @@ def get_tournament(tournament_id: int, db: Session = Depends(get_db)):
 def create_tournament(
     payload: TournamentCreate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
+    require_active_subscription(db, current_user)
     t = Tournament(
         name=payload.name,
         short_name=payload.short_name,
@@ -130,7 +132,7 @@ def update_tournament(
     tournament_id: int,
     payload: TournamentUpdate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     t = db.query(Tournament).filter(Tournament.id == tournament_id).first()
@@ -149,7 +151,7 @@ def update_auction_settings(
     tournament_id: int,
     payload: AuctionSettingsUpdate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     s = db.query(AuctionSetting).filter(AuctionSetting.tournament_id == tournament_id).first()
@@ -175,7 +177,7 @@ def update_auction_settings(
 def create_category(
     tournament_id: int,
     payload: CategoryCreate,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     t = db.query(Tournament).filter(Tournament.id == tournament_id).first()

@@ -60,10 +60,10 @@ export function BroadcastControlPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-3xl font-bold uppercase tracking-wider text-white">
-            <Radio className="h-7 w-7 text-cyan-400" /> Broadcast &amp; OBS Studio Control
+          <h1 className="flex items-center gap-2 font-display text-3xl font-bold uppercase tracking-wider text-theme-primary">
+            <Radio className="h-7 w-7 text-sky-500" /> Broadcast &amp; OBS Studio Control
           </h1>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-theme-muted">
             Transparent 16:9 WebSocket-driven browser sources for OBS Studio (1920x1080)
           </p>
         </div>
@@ -78,8 +78,8 @@ export function BroadcastControlPage() {
       <Card glow className="p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-xl font-bold uppercase text-white">Active Broadcast Scene Switcher</h2>
-            <p className="text-xs text-slate-400">Current Active Scene: <strong className="text-cyan-300 uppercase">{state?.active_overlay || "live"}</strong></p>
+            <h2 className="font-display text-xl font-bold uppercase text-theme-primary">Active Broadcast Scene Switcher</h2>
+            <p className="text-xs text-theme-muted">Current Active Scene: <strong className="text-sky-500 uppercase">{state?.active_overlay || "live"}</strong></p>
           </div>
           <Select className="w-56" value={overlayTeamId} onChange={(e) => setOverlayTeamId(e.target.value ? Number(e.target.value) : "")}>
             <option value="">Spotlight Team (Auto / First)</option>
@@ -105,10 +105,10 @@ export function BroadcastControlPage() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {overlays.map((o) => (
           <Card key={o.key} className="p-5 space-y-3">
-            <div className="flex items-center gap-2 font-display text-lg font-bold text-white">
-              <Tv className="h-4 w-4 text-purple-400" /> {o.title}
+            <div className="flex items-center gap-2 font-display text-lg font-bold text-theme-primary">
+              <Tv className="h-4 w-4 text-purple-500" /> {o.title}
             </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-2.5 font-mono text-xs text-cyan-300 break-all">
+            <div className="surface-inset rounded-lg p-2.5 font-mono text-xs text-sky-500 break-all">
               {baseUrl}{o.path}
             </div>
             <div className="flex gap-2">
@@ -125,8 +125,8 @@ export function BroadcastControlPage() {
         ))}
       </div>
 
-      <Card className="p-6 space-y-2 text-xs text-slate-300">
-        <h3 className="font-display text-base font-bold uppercase text-white">Quick OBS Studio Setup</h3>
+      <Card className="p-6 space-y-2 text-xs text-theme-secondary">
+        <h3 className="font-display text-base font-bold uppercase text-theme-primary">Quick OBS Studio Setup</h3>
         <ol className="list-decimal list-inside space-y-1">
           <li>In OBS Studio, click <strong>Sources → + → Browser</strong>.</li>
           <li>Paste any Overlay URL above, set Width to <strong>1920</strong> and Height to <strong>1080</strong>.</li>

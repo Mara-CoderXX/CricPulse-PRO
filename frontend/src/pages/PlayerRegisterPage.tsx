@@ -89,15 +89,15 @@ export function PlayerRegisterPage() {
       <div className="mx-auto max-w-xl py-8">
         <Card glow className="p-8 text-center space-y-4">
           <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
-          <h1 className="font-display text-3xl font-bold text-white">Player Application Submitted!</h1>
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-left">
+          <h1 className="font-display text-3xl font-bold text-theme-primary">Player Application Submitted!</h1>
+          <div className="surface-inset grid grid-cols-2 gap-3 rounded-xl p-4 text-left">
             <div>
-              <div className="text-[11px] uppercase text-slate-400">Registration ID</div>
-              <div className="font-mono text-sm font-bold text-cyan-300">{submitted.registration_code}</div>
+              <div className="text-[11px] uppercase text-theme-muted">Registration ID</div>
+              <div className="font-mono text-sm font-bold text-sky-500">{submitted.registration_code}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase text-slate-400">Player Code</div>
-              <div className="font-mono text-sm font-bold text-amber-300">{submitted.player_code}</div>
+              <div className="text-[11px] uppercase text-theme-muted">Player Code</div>
+              <div className="font-mono text-sm font-bold text-amber-500">{submitted.player_code}</div>
             </div>
           </div>
           {submitted.qr_code_path && (
@@ -116,14 +116,14 @@ export function PlayerRegisterPage() {
     <div className="mx-auto max-w-4xl py-4">
       <Card glow className="p-6 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-400">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
             <UserPlus className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-white">
+            <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-theme-primary">
               Player Auction Registration Portal
             </h1>
-            <p className="text-xs text-slate-400">Submit cricket profile &amp; career statistics for verification</p>
+            <p className="text-xs text-theme-muted">Submit cricket profile &amp; career statistics for verification</p>
           </div>
         </div>
 

@@ -144,13 +144,13 @@ def register_team(
     if dup:
         raise HTTPException(status_code=409, detail="A team with this name is already registered in this tournament")
 
-    owner_user_id = current_user.id if current_user and current_user.role.name == "team_owner" else None
+    owner_user_id = current_user.id if current_user and current_user.role.name == "team" else None
     if not owner_user_id:
         existing_user = db.query(User).filter(User.email == payload.owner_email.lower()).first()
         if existing_user:
             owner_user_id = existing_user.id
         elif payload.owner_password:
-            owner_role = db.query(Role).filter(Role.name == "team_owner").first()
+            owner_role = db.query(Role).filter(Role.name == "team").first()
             base_uname = payload.owner_email.split("@")[0].lower()
             uname = base_uname
             suffix = 1
@@ -230,7 +230,7 @@ def review_team(
     team_id: int,
     payload: ApprovalDecision,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "registration_manager")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     team = db.query(Team).filter(Team.id == team_id).first()
@@ -310,7 +310,7 @@ def update_team(
         raise HTTPException(status_code=404, detail="Team not found")
 
     role_name = current_user.role.name
-    if role_name not in {"super_admin", "tournament_admin"} and team.owner_user_id != current_user.id:
+    if role_name not in {"super_admin", "operator"} and team.owner_user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorised to edit this team")
 
     for k, v in payload.model_dump(exclude_unset=True).items():
@@ -331,7 +331,7 @@ async def upload_team_logo(
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     role_name = current_user.role.name
-    if role_name not in {"super_admin", "tournament_admin"} and team.owner_user_id != current_user.id:
+    if role_name not in {"super_admin", "operator"} and team.owner_user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorised")
     url = await save_uploaded_file(file, "logos", allow_pdf=False)
     team.logo_url = url
@@ -352,12 +352,12 @@ def nominate_bidder(
         raise HTTPException(status_code=404, detail="Team not found")
 
     role_name = current_user.role.name
-    if role_name not in {"super_admin", "tournament_admin"} and team.owner_user_id != current_user.id:
+    if role_name not in {"super_admin", "operator"} and team.owner_user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Only team owner or admin can nominate authorised bidders")
 
     bidder_user = db.query(User).filter(User.email == payload.email.lower()).first()
     if not bidder_user:
-        bidder_role = db.query(Role).filter(Role.name == "team_bidder").first()
+        bidder_role = db.query(Role).filter(Role.name == "team").first()
         base_uname = payload.email.split("@")[0].lower()
         uname = base_uname
         suffix = 1
@@ -410,13 +410,13 @@ def nominate_bidder(
 def toggle_bidder_status(
     team_id: int,
     bidder_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "team_owner")),
+    current_user: User = Depends(require_roles("super_admin", "operator", "team")),
     db: Session = Depends(get_db),
 ):
     team = db.query(Team).filter(Team.id == team_id).first()
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
-    if current_user.role.name == "team_owner" and team.owner_user_id != current_user.id:
+    if current_user.role.name == "team" and team.owner_user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorised for this team")
     bidder = db.query(TeamBidder).filter(TeamBidder.id == bidder_id, TeamBidder.team_id == team_id).first()
     if not bidder:

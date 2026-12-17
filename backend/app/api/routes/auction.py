@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSo
 from sqlalchemy.orm import Session
 
 from app.api.deps import check_rate_limit, get_client_ip, get_current_user, require_roles
+from app.api.routes.subscriptions import require_active_subscription
 from app.core.config import get_settings
 from app.core.database import SessionLocal, get_db
 from app.models.auth import User
@@ -41,7 +42,7 @@ def get_auction_state(tournament_id: int, db: Session = Depends(get_db)):
 async def build_auction_queue(
     tournament_id: int,
     payload: QueueBuildRequest,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     session = get_or_create_session(db, tournament_id)
@@ -96,16 +97,17 @@ async def build_auction_queue(
 @router.post("/auction/{tournament_id}/start")
 async def api_start_auction(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
+    require_active_subscription(db, current_user)
     return await start_auction(db, tournament_id, current_user)
 
 
 @router.post("/auction/{tournament_id}/pause")
 async def api_pause_auction(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await pause_auction(db, tournament_id, current_user)
@@ -114,7 +116,7 @@ async def api_pause_auction(
 @router.post("/auction/{tournament_id}/resume")
 async def api_resume_auction(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await resume_auction(db, tournament_id, current_user)
@@ -124,7 +126,7 @@ async def api_resume_auction(
 async def api_select_player(
     tournament_id: int,
     payload: SelectPlayerRequest,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await select_player_for_auction(db, tournament_id, current_user, player_id=payload.player_id)
@@ -133,7 +135,7 @@ async def api_select_player(
 @router.post("/auction/{tournament_id}/next-player")
 async def api_next_player(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await select_player_for_auction(db, tournament_id, current_user, player_id=None)
@@ -144,11 +146,7 @@ async def api_place_bid(
     tournament_id: int,
     payload: BidPlaceRequest,
     request: Request,
-    current_user: User = Depends(
-        require_roles(
-            "super_admin", "tournament_admin", "auctioneer", "auction_operator", "team_bidder", "team_owner"
-        )
-    ),
+    current_user: User = Depends(require_roles("super_admin", "operator", "team")),
     db: Session = Depends(get_db),
 ):
     check_rate_limit(f"bid:{current_user.id}", settings.RATE_LIMIT_BID_PER_SEC, 1)
@@ -165,7 +163,7 @@ async def api_place_bid(
 @router.post("/auction/{tournament_id}/sold")
 async def api_mark_sold(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await mark_player_sold(db, tournament_id, current_user)
@@ -174,7 +172,7 @@ async def api_mark_sold(
 @router.post("/auction/{tournament_id}/unsold")
 async def api_mark_unsold(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auctioneer", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await mark_player_unsold(db, tournament_id, current_user)
@@ -183,7 +181,7 @@ async def api_mark_unsold(
 @router.post("/auction/{tournament_id}/undo")
 async def api_undo_action(
     tournament_id: int,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return await undo_last_action(db, tournament_id, current_user)
@@ -193,7 +191,7 @@ async def api_undo_action(
 async def api_update_overlay(
     tournament_id: int,
     payload: OverlayUpdateRequest,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin", "broadcast_operator", "auction_operator")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     valid_overlays = {"intro", "live", "sold", "unsold", "team", "summary"}

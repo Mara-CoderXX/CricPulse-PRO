@@ -43,11 +43,11 @@ def register(payload: UserRegister, request: Request, db: Session = Depends(get_
     check_rate_limit(f"register:{ip}", 20, 60)
 
     # Public self-registration only permits non-privileged roles
-    allowed_public_roles = {"viewer", "player", "team_owner"}
+    allowed_public_roles = {"viewer", "player", "team"}
     if payload.role_name not in allowed_public_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Self-registration is only permitted for viewer, player, or team_owner roles",
+            detail="Self-registration is only permitted for viewer, player, or team roles",
         )
 
     existing = db.query(User).filter(
@@ -221,7 +221,7 @@ def list_roles(db: Session = Depends(get_db)):
 
 @router.get("/users", response_model=List[UserOut])
 def list_users(
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     users = db.query(User).options(joinedload(User.role)).order_by(User.id).all()
@@ -232,7 +232,7 @@ def list_users(
 def admin_create_user(
     payload: AdminUserCreate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     if payload.role_name == "super_admin" and current_user.role.name != "super_admin":

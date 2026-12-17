@@ -5,8 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { formatINR } from "@/lib/utils";
 import { LoginPage } from "@/pages/AuthPages";
 import { LiveHubPage } from "@/pages/LiveHubPage";
+import { SellerPage } from "@/pages/SellerPage";
+import { useThemeStore } from "@/stores/useThemeStore";
 
-// Mock WebSocket for jsdom environment
 class MockWebSocket {
   static OPEN = 1;
   readyState = 1;
@@ -30,14 +31,22 @@ beforeEach(() => {
   );
 });
 
-describe("CricPulse Pro Frontend", () => {
+describe("CricPulse Pro v2 Frontend", () => {
   it("formats Indian currency correctly", () => {
     expect(formatINR(500000)).toBe("₹5,00,000");
     expect(formatINR(10000000, true)).toBe("₹1.00 Cr");
     expect(formatINR(250000, true)).toBe("₹2.50 L");
   });
 
-  it("renders LoginPage with quick demo role switcher", () => {
+  it("switches themes dynamically and updates document attribute", () => {
+    useThemeStore.getState().setTheme("light");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    useThemeStore.getState().setTheme("night");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("night");
+    useThemeStore.getState().setTheme("light");
+  });
+
+  it("renders LoginPage with streamlined 5-role quick switcher", () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -47,8 +56,8 @@ describe("CricPulse Pro Frontend", () => {
       </QueryClientProvider>
     );
     expect(screen.getByText(/Sign In to CricPulse/i)).toBeInTheDocument();
-    expect(screen.getByText(/Quick Demo Role Switcher/i)).toBeInTheDocument();
-    expect(screen.getByText("Auctioneer")).toBeInTheDocument();
+    expect(screen.getByText("Operator")).toBeInTheDocument();
+    expect(screen.getByText("Super Admin")).toBeInTheDocument();
   });
 
   it("renders LiveHubPage broadcast hero", () => {
@@ -61,6 +70,19 @@ describe("CricPulse Pro Frontend", () => {
       </QueryClientProvider>
     );
     expect(screen.getByText(/LIVE CRICKET AUCTION/i)).toBeInTheDocument();
-    expect(screen.getByText(/Open Projector Display/i)).toBeInTheDocument();
+    expect(screen.getByText(/Plans & Seller Store/i)).toBeInTheDocument();
+  });
+
+  it("renders SellerPage with subscription store", () => {
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <SellerPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText(/Official CricPulse Pro Store/i)).toBeInTheDocument();
+    expect(screen.getByText(/Complete Purchase & Remember User/i)).toBeInTheDocument();
   });
 });

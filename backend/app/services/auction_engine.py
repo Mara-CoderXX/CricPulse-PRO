@@ -524,15 +524,15 @@ async def place_bid(
         role_name = actor.role.name if actor.role else "viewer"
         team: Optional[Team] = None
 
-        if role_name in {"super_admin", "tournament_admin", "auctioneer", "auction_operator"}:
+        if role_name in {"super_admin", "operator"}:
             if not requested_team_id:
                 raise HTTPException(status_code=400, detail="Operator must specify team_id when placing a bid")
             team = db.query(Team).filter(
                 Team.id == requested_team_id,
                 Team.tournament_id == tournament_id,
             ).first()
-        elif role_name in {"team_bidder", "team_owner"}:
-            # Verify bidder authorization
+        elif role_name == "team":
+            # Verify bidder authorization or team ownership
             bidder_rec = (
                 db.query(TeamBidder)
                 .join(Team, Team.id == TeamBidder.team_id)
@@ -545,7 +545,7 @@ async def place_bid(
             )
             if bidder_rec:
                 team = db.query(Team).filter(Team.id == bidder_rec.team_id).first()
-            elif role_name == "team_owner":
+            else:
                 team = db.query(Team).filter(
                     Team.owner_user_id == actor.id,
                     Team.tournament_id == tournament_id,

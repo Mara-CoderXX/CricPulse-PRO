@@ -8,16 +8,13 @@ import { Button, Card, Input } from "@/components/ui/Primitives";
 import type { User } from "@/types";
 
 const DEMO_ACCOUNTS = [
-  { label: "Super Admin", id: "superadmin" },
-  { label: "Tournament Admin", id: "tadmin" },
-  { label: "Auctioneer", id: "auctioneer" },
-  { label: "Auction Operator", id: "operator" },
-  { label: "Registration Mgr", id: "registrar" },
-  { label: "Broadcast Operator", id: "broadcast" },
-  { label: "Team Owner (RS)", id: "owner_rs" },
-  { label: "Team Bidder (RS)", id: "bidder_rs" },
-  { label: "Team Bidder (DT)", id: "bidder_dt" },
-  { label: "Player", id: "player1" },
+  { label: "Super Admin", id: "superadmin", desc: "Full control, Billing & Guide" },
+  { label: "Operator", id: "operator", desc: "Auction, Approvals & OBS" },
+  { label: "Team Owner (RS)", id: "owner_rs", desc: "Franchise & Sub-Bidders" },
+  { label: "Team Bidder (RS)", id: "bidder_rs", desc: "Live Bidding Pad" },
+  { label: "Team Bidder (DT)", id: "bidder_dt", desc: "Live Bidding Pad" },
+  { label: "Player", id: "player1", desc: "Profile & Auction Result" },
+  { label: "Viewer", id: "viewer", desc: "Public Live Watch" },
 ];
 
 export function LoginPage() {
@@ -29,10 +26,9 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const routeForRole = (role: string) => {
-    if (["super_admin", "tournament_admin", "registration_manager"].includes(role)) return "/admin";
-    if (["auctioneer", "auction_operator"].includes(role)) return "/auction/operator";
-    if (["team_owner", "team_bidder"].includes(role)) return "/team";
-    if (role === "broadcast_operator") return "/broadcast";
+    if (role === "super_admin") return "/admin";
+    if (role === "operator") return "/auction/operator";
+    if (role === "team") return "/team";
     if (role === "player") return "/player";
     return "/";
   };
@@ -56,34 +52,34 @@ export function LoginPage() {
   };
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-6 py-8 lg:grid-cols-2">
+    <div className="mx-auto grid w-full max-w-5xl gap-6 py-8 lg:grid-cols-2 items-start">
       <Card glow className="p-6 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-400">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
             <LogIn className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-white">
+            <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-theme-primary">
               Sign In to CricPulse
             </h1>
-            <p className="text-xs text-slate-400">Role-authenticated access to auction &amp; portals</p>
+            <p className="text-xs text-theme-muted">5 streamlined roles for fast tournament operations</p>
           </div>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-theme-secondary">
               Email or Username
             </label>
             <Input
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="e.g. auctioneer or owner@team.com"
+              placeholder="e.g. operator or owner@team.com"
               required
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-theme-secondary">
               Password
             </label>
             <Input
@@ -99,29 +95,29 @@ export function LoginPage() {
           </Button>
         </form>
 
-        <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
-          <Link to="/forgot-password" className="text-cyan-400 hover:underline">
+        <div className="mt-4 flex items-center justify-between text-xs text-theme-muted">
+          <Link to="/forgot-password" className="text-sky-500 hover:underline">
             Forgot / Reset Password?
           </Link>
           <div className="flex gap-3">
-            <Link to="/register/team" className="hover:text-white">Register Team</Link>
-            <Link to="/register/player" className="hover:text-white">Register Player</Link>
+            <Link to="/register/team" className="hover:text-theme-primary">Register Team</Link>
+            <Link to="/register/player" className="hover:text-theme-primary">Register Player</Link>
           </div>
         </div>
       </Card>
 
       <Card className="p-6">
         <div className="mb-3 flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-purple-400" />
-          <h2 className="font-display text-lg font-bold uppercase tracking-wider text-white">
+          <ShieldCheck className="h-5 w-5 text-purple-500" />
+          <h2 className="font-display text-lg font-bold uppercase tracking-wider text-theme-primary">
             Quick Demo Role Switcher
           </h2>
         </div>
-        <p className="mb-4 text-xs text-slate-400">
-          Click any seeded tournament role below to auto-fill credentials (password:{" "}
-          <code className="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-300">Cricket@2026</code>).
+        <p className="mb-4 text-xs text-theme-muted">
+          Click any seeded role below to fill credentials (password:{" "}
+          <code className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-sky-600 dark:text-cyan-300">Cricket@2026</code>).
         </p>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {DEMO_ACCOUNTS.map((acc) => (
             <button
               key={acc.id}
@@ -130,10 +126,11 @@ export function LoginPage() {
                 setIdentifier(acc.id);
                 setPassword("Cricket@2026");
               }}
-              className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-left text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:bg-slate-900"
+              className="surface-inset rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:border-sky-500/60"
             >
-              <div className="font-semibold text-white">{acc.label}</div>
-              <div className="font-mono text-[10px] text-cyan-400">@{acc.id}</div>
+              <div className="font-semibold text-theme-primary">{acc.label}</div>
+              <div className="text-[11px] text-theme-muted">{acc.desc}</div>
+              <div className="mt-0.5 font-mono text-[10px] text-sky-500">@{acc.id}</div>
             </button>
           ))}
         </div>
@@ -180,11 +177,11 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md py-10">
+    <div className="mx-auto w-full max-w-md py-10">
       <Card glow className="p-6 sm:p-8">
         <div className="mb-5 flex items-center gap-3">
-          <KeyRound className="h-6 w-6 text-amber-400" />
-          <h1 className="font-display text-2xl font-bold uppercase text-white">Password Reset</h1>
+          <KeyRound className="h-6 w-6 text-amber-500" />
+          <h1 className="font-display text-2xl font-bold uppercase text-theme-primary">Password Reset</h1>
         </div>
         {step === 1 ? (
           <form onSubmit={requestReset} className="space-y-4">
@@ -199,19 +196,8 @@ export function ForgotPasswordPage() {
           </form>
         ) : (
           <form onSubmit={confirmReset} className="space-y-4">
-            <Input
-              placeholder="Reset Token"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              required
-            />
-            <Input
-              type="password"
-              placeholder="New Password (min 6 chars)"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
+            <Input placeholder="Reset Token" value={token} onChange={(e) => setToken(e.target.value)} required />
+            <Input type="password" placeholder="New Password (min 6 chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
             <Button type="submit" variant="gold" className="w-full">Confirm Password Reset</Button>
           </form>
         )}

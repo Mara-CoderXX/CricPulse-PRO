@@ -116,7 +116,7 @@ def get_tournament_reports(tournament_id: int, db: Session = Depends(get_db)):
 def get_audit_logs(
     tournament_id: int,
     limit: int = 100,
-    current_user: User = Depends(require_roles("super_admin", "tournament_admin")),
+    current_user: User = Depends(require_roles("super_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     logs = (
