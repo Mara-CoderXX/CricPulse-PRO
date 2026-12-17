@@ -9,7 +9,6 @@ import {
   MonitorPlay,
   Shield,
   Sparkles,
-  Store,
   Users,
   Wifi,
   WifiOff,
@@ -70,11 +69,6 @@ export function LiveHubPage() {
               <Link to={`/display/${activeTournament?.id ?? 1}`}>
                 <Button variant="gold" size="md">
                   <MonitorPlay className="h-4 w-4" /> Open Projector Display
-                </Button>
-              </Link>
-              <Link to="/seller">
-                <Button variant="outline" size="md">
-                  <Store className="h-4 w-4" /> Plans &amp; Seller Store
                 </Button>
               </Link>
               {!user ? (

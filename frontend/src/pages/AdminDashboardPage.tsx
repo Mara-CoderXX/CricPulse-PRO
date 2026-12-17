@@ -24,6 +24,7 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { useToastStore } from "@/stores/useToastStore";
 import { Button, Card, Input, Select, StatusPill } from "@/components/ui/Primitives";
 import { PlayerAvatar, TeamCrest } from "@/components/BroadcastCards";
+import { SuperAdminUserGuide } from "@/components/SuperAdminUserGuide";
 import type { Player, Team, Tournament } from "@/types";
 
 type AdminTab = "overview" | "teams" | "players" | "settings" | "queue" | "reports" | "system" | "billing" | "guide";
@@ -786,9 +787,6 @@ export function AdminDashboardPage() {
               <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">
                 <CreditCard className="h-5 w-5 text-amber-500" /> Active Server Subscription
               </h2>
-              <Link to="/seller">
-                <Button variant="gold" size="sm">Open Seller Store</Button>
-              </Link>
             </div>
 
             {subStatus?.has_active_subscription && subStatus.license ? (
@@ -843,45 +841,8 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* SUPER ADMIN: INTERACTIVE USER GUIDE */}
-      {tab === "guide" && user?.role_name === "super_admin" && (
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {[
-            {
-              title: "1. Subscription & Remembered License",
-              body: "Purchase a plan on Plans & Seller (/seller) or enter a license key in the Subscription tab. The server binds the license to your Super Admin account and persists a remember token across restarts and offline LAN days.",
-            },
-            {
-              title: "2. Simplified 5-Role System",
-              body: "Super Admin (full platform + billing + backups + guide), Operator (auctioneer controls, queue, undo, approvals, OBS), Team (franchise owner + live bidding pad + sub-bidders), Player (profile + QR + status), and Viewer (public display).",
-            },
-            {
-              title: "3. Pre-Auction Setup Checklist",
-              body: "1) Verify Teams in the Teams tab and Approve them (allocates initial purse). 2) Verify Players, assign base prices/categories (or bulk import CSV), and Approve them. 3) Click 'Enqueue All Approved' to populate the live auction queue.",
-            },
-            {
-              title: "4. Conducting Live Bidding & Undo",
-              body: "Open Auction Console (/auction/operator), click Start Bidding, then teams bid from Team Portal (/team) or Operator records floor paddles. Use DECLARE SOLD / MARK UNSOLD to settle, or Undo to reverse the last bid or refund a mistaken SOLD.",
-            },
-            {
-              title: "5. Projector & OBS Broadcast Overlays",
-              body: "Open /display/1 fullscreen on the venue projector. In Broadcast / OBS (/broadcast), copy any of the 6 transparent 1920x1080 Browser Source URLs directly into OBS Studio with zero custom CSS needed.",
-            },
-            {
-              title: "6. Offline LAN & Disaster Recovery",
-              body: "Run ./scripts/start_local.sh on the host laptop. Share the LAN IP from LAN & Backups with all tables. Take regular SQLite backups inside LAN & Backups before and during the auction.",
-            },
-          ].map((sec) => (
-            <Card key={sec.title} className="p-5 space-y-2">
-              <div className="flex items-center gap-2 font-display text-lg font-bold text-theme-primary">
-                <BookOpen className="h-4 w-4 text-sky-500 shrink-0" />
-                {sec.title}
-              </div>
-              <p className="text-xs leading-relaxed text-theme-secondary">{sec.body}</p>
-            </Card>
-          ))}
-        </div>
-      )}
+      {/* SUPER ADMIN: INTERACTIVE DEMONSTRATIVE USER GUIDE */}
+      {tab === "guide" && user?.role_name === "super_admin" && <SuperAdminUserGuide />}
     </div>
   );
 }

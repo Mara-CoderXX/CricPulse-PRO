@@ -53,7 +53,8 @@ export function AppRoutes() {
 
   return (
     <Routes>
-      {/* Full-screen Display & Transparent OBS Overlays (no navbar chrome) */}
+      {/* Full-screen Display, Standalone Seller Storefront & Transparent Overlays (no main app navbar) */}
+      <Route path="/seller" element={<SellerPage />} />
       <Route path="/display/:tournamentId" element={<PublicDisplayPage />} />
       <Route path="/overlay/:tournamentId/intro" element={<ObsOverlayPage mode="intro" />} />
       <Route path="/overlay/:tournamentId/live" element={<ObsOverlayPage mode="live" />} />
@@ -69,7 +70,6 @@ export function AppRoutes() {
       <Route path="/forgot-password" element={<Layout><ForgotPasswordPage /></Layout>} />
       <Route path="/register/team" element={<Layout><TeamRegisterPage /></Layout>} />
       <Route path="/register/player" element={<Layout><PlayerRegisterPage /></Layout>} />
-      <Route path="/seller" element={<Layout><SellerPage /></Layout>} />
 
       <Route
         path="/admin"

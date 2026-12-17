@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta, timezone
+import io
 import secrets
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+import zipfile
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_user, get_current_user_optional, require_roles
@@ -241,3 +243,85 @@ def toggle_license_status(
     db.commit()
     plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == lic.plan_id).first()
     return _serialize_license(lic, plan)
+
+
+@router.get("/seller/bundle/{license_key}")
+def download_software_bundle(license_key: str, db: Session = Depends(get_db)):
+    """Generate a cross-platform deployment & launcher bundle (.zip) for Mac, Windows, Oracle Cloud, and Mobile PWA."""
+    lic = db.query(SubscriptionLicense).filter(SubscriptionLicense.license_key == license_key.strip().upper()).first()
+    if not lic:
+        raise HTTPException(status_code=404, detail="License key not found")
+    plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == lic.plan_id).first()
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "LICENSE_ACTIVATION.txt",
+            (
+                f"CRICPULSE PRO OFFICIAL SOFTWARE BUNDLE\n"
+                f"======================================\n"
+                f"Organization: {lic.organization_name}\n"
+                f"Licensed To:  {lic.buyer_name} ({lic.buyer_email})\n"
+                f"Plan:         {plan.name if plan else 'Commercial'}\n"
+                f"License Key:  {lic.license_key}\n"
+                f"Expires At:   {lic.expires_at.isoformat()}\n\n"
+                f"SUPPORTED PLATFORMS:\n"
+                f"- macOS / Linux: Run ./START_MAC_LINUX.sh\n"
+                f"- Windows 10/11: Double-click START_WINDOWS.bat\n"
+                f"- Oracle Cloud Free Tier (ARM/AMD VM + Free Domain): docker compose -f docker-compose.oracle.yml up -d\n"
+                f"- Android & iOS Tablets/Phones: Open your server URL in Chrome/Safari and tap 'Add to Home Screen' (PWA).\n"
+            ),
+        )
+        zf.writestr(
+            "START_MAC_LINUX.sh",
+            (
+                "#!/usr/bin/env bash\n"
+                "set -e\n"
+                f"export CRICPULSE_LICENSE_KEY='{lic.license_key}'\n"
+                "echo 'Starting CricPulse Pro Server on http://0.0.0.0:8000 ...'\n"
+                "docker compose up -d || ./scripts/start_local.sh\n"
+            ),
+        )
+        zf.writestr(
+            "START_WINDOWS.bat",
+            (
+                "@echo off\r\n"
+                f"set CRICPULSE_LICENSE_KEY={lic.license_key}\r\n"
+                "echo Starting CricPulse Pro Server on http://localhost:8000 ...\r\n"
+                "docker compose up -d\r\n"
+                "pause\r\n"
+            ),
+        )
+        zf.writestr(
+            "Caddyfile",
+            (
+                "# Replace your-free-domain.duckdns.org with your free domain pointed at Oracle Cloud VM IP\n"
+                "your-free-domain.duckdns.org {\n"
+                "    reverse_proxy frontend:80\n"
+                "}\n"
+            ),
+        )
+        zf.writestr(
+            "docker-compose.oracle.yml",
+            (
+                "services:\n"
+                "  caddy:\n"
+                "    image: caddy:2-alpine\n"
+                "    restart: unless-stopped\n"
+                "    ports:\n"
+                "      - '80:80'\n"
+                "      - '443:443'\n"
+                "    volumes:\n"
+                "      - ./Caddyfile:/etc/caddy/Caddyfile\n"
+                "      - caddy_data:/data\n"
+                "volumes:\n"
+                "  caddy_data:\n"
+            ),
+        )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename=CricPulse_Bundle_{lic.license_key}.zip"},
+    )
+

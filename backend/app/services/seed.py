@@ -57,57 +57,66 @@ def ensure_roles_and_permissions(db: Session) -> dict[str, Role]:
 
 
 def ensure_subscription_plans(db: Session) -> dict[str, SubscriptionPlan]:
+    # Remove any legacy free-trial plan
+    legacy_trial = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == "trial").first()
+    if legacy_trial:
+        used = db.query(SubscriptionLicense).filter(SubscriptionLicense.plan_id == legacy_trial.id).count()
+        if used == 0:
+            db.delete(legacy_trial)
+            db.flush()
+
     plans_seed = [
         {
-            "code": "trial",
-            "name": "Starter Trial",
-            "tagline": "Evaluate CricPulse Pro on a single local tournament",
-            "price_inr": 0,
-            "duration_days": 14,
-            "max_tournaments": 1,
-            "max_teams": 6,
-            "max_players": 60,
+            "code": "league_standard",
+            "name": "Single League Pass",
+            "tagline": "Built for city & taluka-level tournaments handling multi-lakh franchise purses",
+            "price_inr": 14999,
+            "duration_days": 45,
+            "max_tournaments": 2,
+            "max_teams": 12,
+            "max_players": 250,
             "features_json": [
-                "1 Tournament & 6 Teams",
-                "Real-time WebSocket Bidding",
-                "Projector Display Mode",
-                "Local SQLite Offline Mode",
+                "Up to 2 Tournaments & 12 Franchises",
+                "Real-time WebSocket Bidding & Purse Engine",
+                "Full-Screen Stadium Projector Display",
+                "Built-in Broadcast Studio + Local Recording",
+                "Runs on Mac, Windows, Android & iOS (PWA)",
             ],
             "is_popular": False,
         },
         {
             "code": "district_pro",
-            "name": "District Pro",
-            "tagline": "Complete tournament & OBS broadcast suite for city/district leagues",
-            "price_inr": 2499,
-            "duration_days": 90,
-            "max_tournaments": 5,
-            "max_teams": 16,
-            "max_players": 300,
+            "name": "District & City Pro",
+            "tagline": "Complete commercial auction + integrated YouTube/Instagram live broadcast suite",
+            "price_inr": 34999,
+            "duration_days": 180,
+            "max_tournaments": 10,
+            "max_teams": 24,
+            "max_players": 600,
             "features_json": [
-                "Up to 5 Tournaments & 16 Teams",
-                "All 6 Transparent OBS Overlays",
-                "CSV Bulk Import & Export + QR Passes",
-                "Multi-Theme Switcher & LAN Server Mode",
-                "Automated SQLite Backups & Restore",
+                "Up to 10 Tournaments & 24 Franchises",
+                "Built-In Live Camera Studio (Replaces OBS)",
+                "Direct YouTube, Instagram & RTMP Streaming",
+                "IPL-Grade Motion Graphics & Screenplays",
+                "Oracle Cloud + Free Domain Deploy Kit & Backups",
             ],
             "is_popular": True,
         },
         {
-            "code": "mega_league",
-            "name": "Mega League Unlimited",
-            "tagline": "Season-long franchise auction & multi-organizer commercial license",
-            "price_inr": 7999,
+            "code": "mega_enterprise",
+            "name": "Premier Franchise Enterprise",
+            "tagline": "Year-round multi-league license for associations, academies & broadcast agencies",
+            "price_inr": 79999,
             "duration_days": 365,
-            "max_tournaments": 50,
+            "max_tournaments": 100,
             "max_teams": 64,
-            "max_players": 2000,
+            "max_players": 3000,
             "features_json": [
-                "Unlimited Auctions (1 Year)",
+                "Unlimited Auctions & Teams (365 Days)",
                 "PostgreSQL + Docker Production Stack",
-                "Priority Broadcast Graphics & Custom Themes",
-                "Full Audit Logs & Purse Ledger",
-                "Persistent Remembered Super Admin License",
+                "All 4 Broadcast Themes + Custom Branding",
+                "Full Audit Logs & Immutable Purse Ledger",
+                "Cross-Platform Bundle + Persistent Server Key",
             ],
             "is_popular": False,
         },
@@ -120,6 +129,9 @@ def ensure_subscription_plans(db: Session) -> dict[str, SubscriptionPlan]:
             plan = SubscriptionPlan(**item)
             db.add(plan)
             db.flush()
+        else:
+            for k, v in item.items():
+                setattr(plan, k, v)
         plan_map[item["code"]] = plan
     db.commit()
     return plan_map
@@ -166,13 +178,13 @@ def seed_demo_data(db: Session) -> None:
                 buyer_email=super_admin.email,
                 organization_name="Metro Premier League Committee",
                 payment_reference="PAY-SEED-2026",
-                amount_paid_inr=2499,
+                amount_paid_inr=34999,
                 status="active",
                 activated_by_user_id=super_admin.id,
                 remember_token="demo-remember-superadmin-2026",
                 device_label="Primary Auction Server",
                 activated_at=now,
-                expires_at=now + timedelta(days=90),
+                expires_at=now + timedelta(days=180),
             )
         )
 

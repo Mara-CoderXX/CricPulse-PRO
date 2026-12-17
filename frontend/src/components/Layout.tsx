@@ -12,7 +12,6 @@ import {
   Palette,
   Radio,
   Shield,
-  Store,
   Trophy,
   UserCheck,
   Users,
@@ -70,7 +69,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     },
     {
       to: "/broadcast",
-      label: "Broadcast / OBS",
+      label: "Broadcast Studio",
       icon: Radio,
       show: hasRole("super_admin", "operator"),
     },
@@ -78,12 +77,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
       to: "/display/1",
       label: "Projector",
       icon: MonitorPlay,
-      show: true,
-    },
-    {
-      to: "/seller",
-      label: "Plans & Seller",
-      icon: Store,
       show: true,
     },
   ].filter((item) => item.show);

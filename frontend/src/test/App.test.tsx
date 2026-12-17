@@ -60,7 +60,7 @@ describe("CricPulse Pro v2 Frontend", () => {
     expect(screen.getByText("Super Admin")).toBeInTheDocument();
   });
 
-  it("renders LiveHubPage broadcast hero", () => {
+  it("renders LiveHubPage decoupled from commercial seller storefront", () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -70,10 +70,10 @@ describe("CricPulse Pro v2 Frontend", () => {
       </QueryClientProvider>
     );
     expect(screen.getByText(/LIVE CRICKET AUCTION/i)).toBeInTheDocument();
-    expect(screen.getByText(/Plans & Seller Store/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Plans & Seller Store/i)).not.toBeInTheDocument();
   });
 
-  it("renders SellerPage with subscription store", () => {
+  it("renders standalone SellerPage with interactive demo and commercial checkout", () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -82,7 +82,7 @@ describe("CricPulse Pro v2 Frontend", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText(/Official CricPulse Pro Store/i)).toBeInTheDocument();
-    expect(screen.getByText(/Complete Purchase & Remember User/i)).toBeInTheDocument();
+    expect(screen.getByText(/Feel the IPL Auction Experience/i)).toBeInTheDocument();
+    expect(screen.getByText(/Buy Software & Generate Bundle/i)).toBeInTheDocument();
   });
 });
