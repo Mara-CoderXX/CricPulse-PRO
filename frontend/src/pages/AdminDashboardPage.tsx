@@ -100,6 +100,14 @@ export function AdminDashboardPage() {
     enabled: tab === "system",
   });
 
+  const { data: integrations, refetch: refetchIntegrations } = useQuery({
+    queryKey: ["system-integrations"],
+    queryFn: () => apiFetch<any>("/system/integrations"),
+    enabled: tab === "system",
+  });
+
+  const [testEmailAddr, setTestEmailAddr] = useState("");
+
   const { data: subStatus, refetch: refetchSub } = useQuery({
     queryKey: ["subscription-status"],
     queryFn: () => apiFetch<any>("/subscriptions/status"),
@@ -774,6 +782,59 @@ export function AdminDashboardPage() {
                   </div>
                 ))
               )}
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-2 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-bold uppercase text-theme-primary">
+                Resend Email &amp; Razorpay Payment Integrations
+              </h2>
+              <div className="flex gap-2 text-xs">
+                <span className={`rounded-full px-3 py-1 font-semibold ${integrations?.resend_configured ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-500/15 text-amber-500"}`}>
+                  Resend: {integrations?.resend_configured ? "Connected" : "Local Log Mode"}
+                </span>
+                <span className={`rounded-full px-3 py-1 font-semibold ${integrations?.razorpay_configured ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-500/15 text-amber-500"}`}>
+                  Razorpay: {integrations?.razorpay_configured ? "Live Keys Active" : "Sandbox Mode"}
+                </span>
+              </div>
+            </div>
+
+            {user?.role_name === "super_admin" && (
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  type="email"
+                  className="max-w-xs"
+                  placeholder="Send test email via Resend..."
+                  value={testEmailAddr}
+                  onChange={(e) => setTestEmailAddr(e.target.value)}
+                />
+                <Button
+                  variant="primary"
+                  onClick={async () => {
+                    if (!testEmailAddr) return;
+                    const res = await apiFetch<any>("/system/test-email", {
+                      method: "POST",
+                      body: JSON.stringify({ to_email: testEmailAddr }),
+                    });
+                    push({ title: `Email ${res.status}`, description: res.detail || `Sent via ${res.mode}`, variant: res.status === "sent" ? "success" : "info" });
+                    refetchIntegrations();
+                  }}
+                >
+                  Send Test Email
+                </Button>
+              </div>
+            )}
+
+            <div className="space-y-1.5 max-h-40 overflow-y-auto text-xs">
+              {(integrations?.recent_emails || []).map((em: any, idx: number) => (
+                <div key={idx} className="surface-inset flex items-center justify-between rounded px-3 py-2">
+                  <div>
+                    <strong className="text-theme-primary">{em.subject}</strong> → <span className="text-sky-500">{em.to}</span>
+                  </div>
+                  <StatusPill status={em.status} />
+                </div>
+              ))}
             </div>
           </Card>
         </div>

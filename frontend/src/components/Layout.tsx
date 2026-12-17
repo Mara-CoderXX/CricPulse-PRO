@@ -56,6 +56,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
       show: hasRole("super_admin", "operator"),
     },
     {
+      to: "/matches",
+      label: "Match Center",
+      icon: Trophy,
+      show: true,
+    },
+    {
       to: "/team",
       label: "Team Portal",
       icon: Shield,

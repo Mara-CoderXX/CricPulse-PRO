@@ -38,6 +38,11 @@ from app.models.subscription import (
     SubscriptionPlan,
     SubscriptionLicense,
 )
+from app.models.match import (
+    Match,
+    MatchInnings,
+    BallEvent,
+)
 
 __all__ = [
     "Base",
@@ -66,4 +71,7 @@ __all__ = [
     "AuditLog",
     "SubscriptionPlan",
     "SubscriptionLicense",
+    "Match",
+    "MatchInnings",
+    "BallEvent",
 ]

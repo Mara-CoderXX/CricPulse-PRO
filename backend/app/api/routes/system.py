@@ -10,6 +10,12 @@ from app.api.deps import require_roles
 from app.core.config import get_settings
 from app.core.database import engine, get_db
 from app.models.auth import User
+from app.schemas.schemas import TestEmailRequest
+from app.services.email_service import (
+    get_recent_email_logs,
+    is_resend_configured,
+    send_transactional_email,
+)
 from app.services.utils import log_audit
 
 router = APIRouter(prefix="/system", tags=["System & Operations"])
@@ -130,3 +136,28 @@ def restore_backup(
         src.close()
 
     return {"message": f"Database restored from {filename}", "safety_backup": pre_restore.name}
+
+
+@router.get("/integrations")
+def get_integrations_status(
+    current_user: User = Depends(require_roles("super_admin", "operator")),
+):
+    return {
+        "resend_configured": is_resend_configured(),
+        "email_from": settings.EMAIL_FROM,
+        "razorpay_configured": bool(settings.RAZORPAY_KEY_ID.strip() and settings.RAZORPAY_KEY_SECRET.strip()),
+        "recent_emails": get_recent_email_logs(),
+    }
+
+
+@router.post("/test-email")
+def send_test_email(
+    payload: TestEmailRequest,
+    current_user: User = Depends(require_roles("super_admin")),
+):
+    res = send_transactional_email(
+        payload.to_email,
+        "CricPulse Pro · Resend Integration Check",
+        "<p>Your CricPulse Pro transactional email delivery via <strong>Resend</strong> is working.</p>",
+    )
+    return res

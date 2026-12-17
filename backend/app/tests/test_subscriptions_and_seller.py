@@ -78,3 +78,50 @@ def test_broadcast_studio_capabilities_and_presets(client):
     preset_ids = {p["id"] for p in data["presets"]}
     assert {"youtube", "instagram", "facebook", "custom"}.issubset(preset_ids)
     assert len(data["camera_recommendations"]) >= 3
+
+
+def test_razorpay_sandbox_checkout_and_resend_integrations(client):
+    super_headers = login_as(client, "superadmin")
+
+    order = client.post(
+        "/api/seller/checkout/create-order",
+        json={
+            "plan_code": "district_pro",
+            "buyer_name": "Test Organizer",
+            "buyer_email": "org@example.com",
+            "organization_name": "Pune District League",
+        },
+    )
+    assert order.status_code == 200
+    order_data = order.json()
+    assert order_data["order_id"].startswith("order_")
+
+    verified = client.post(
+        "/api/seller/checkout/verify",
+        headers=super_headers,
+        json={
+            "plan_code": "district_pro",
+            "buyer_name": "Test Organizer",
+            "buyer_email": "org@example.com",
+            "organization_name": "Pune District League",
+            "razorpay_order_id": order_data["order_id"],
+            "razorpay_payment_id": "pay_test_12345",
+            "razorpay_signature": "sandbox_verified",
+        },
+    )
+    assert verified.status_code == 201
+    assert verified.json()["license_key"].startswith("CRIC-DIST-")
+    assert verified.json()["email_receipt"]["to"] == "org@example.com"
+
+    integ = client.get("/api/system/integrations", headers=super_headers)
+    assert integ.status_code == 200
+    assert "resend_configured" in integ.json()
+    assert len(integ.json()["recent_emails"]) >= 1
+
+    test_em = client.post(
+        "/api/system/test-email",
+        headers=super_headers,
+        json={"to_email": "verify@example.com"},
+    )
+    assert test_em.status_code == 200
+

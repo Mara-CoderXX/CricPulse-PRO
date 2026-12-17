@@ -14,11 +14,12 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "CricPulse Pro Auction Engine"
-    APP_VERSION: str = "1.0.0"
+    APP_NAME: str = "CricPulse Pro League OS"
+    APP_VERSION: str = "2.2.0"
     ENVIRONMENT: str = "development"
     HOST: str = "0.0.0.0"
     PORT: int = 8000
+    APP_PUBLIC_URL: str = "http://localhost:8000"
 
     DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'auction.db'}"
 
@@ -37,6 +38,14 @@ class Settings(BaseSettings):
     RATE_LIMIT_BID_PER_SEC: int = 10
 
     AUTO_SEED_DEMO: bool = True
+
+    # Resend Transactional Email Integration
+    RESEND_API_KEY: str = ""
+    EMAIL_FROM: str = "CricPulse Pro <onboarding@resend.dev>"
+
+    # Razorpay Live Payment Integration
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
 
 
 @lru_cache

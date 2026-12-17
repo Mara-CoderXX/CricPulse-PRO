@@ -37,9 +37,11 @@ export function BroadcastControlPage() {
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
-  const [sourceMode, setSourceMode] = useState<"backdrop" | "camera" | "screen">("backdrop");
+  const [sourceMode, setSourceMode] = useState<"backdrop" | "camera" | "screen" | "image">("backdrop");
+  const [customImage, setCustomImage] = useState<HTMLImageElement | null>(null);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
+  const [captureWarning, setCaptureWarning] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
 
@@ -87,10 +89,12 @@ export function BroadcastControlPage() {
           const H = canvas.height;
           const s = latestStateRef.current;
 
-          // 1. Background / Live Camera / Screen Layer
+          // 1. Background / Live Camera / Screen / Custom Backdrop Layer
           const vid = videoRef.current;
-          if (sourceMode !== "backdrop" && vid && vid.readyState >= 2) {
+          if ((sourceMode === "camera" || sourceMode === "screen") && vid && vid.readyState >= 2) {
             ctx.drawImage(vid, 0, 0, W, H);
+          } else if (sourceMode === "image" && customImage) {
+            ctx.drawImage(customImage, 0, 0, W, H);
           } else {
             const grad = ctx.createLinearGradient(0, 0, W, H);
             grad.addColorStop(0, "#040712");
@@ -222,7 +226,7 @@ export function BroadcastControlPage() {
     };
     raf = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(raf);
-  }, [sourceMode]);
+  }, [sourceMode, customImage]);
 
   const stopMediaTracks = () => {
     if (streamRef.current) {
@@ -231,39 +235,80 @@ export function BroadcastControlPage() {
     }
   };
 
+  const attachMediaToVideo = async (media: MediaStream) => {
+    streamRef.current = media;
+    const vid = videoRef.current;
+    if (vid) {
+      vid.srcObject = media;
+      vid.muted = true;
+      await vid.play();
+    }
+    setCaptureWarning(null);
+  };
+
   const connectCamera = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const msg =
+        "Camera API requires HTTPS (e.g. Oracle Cloud + Caddy) or http://localhost. Plain http:// LAN IPs are blocked by browser security.";
+      setCaptureWarning(msg);
+      push({ title: "Secure Origin Required", description: msg, variant: "error" });
+      return;
+    }
     try {
       stopMediaTracks();
-      const media = await navigator.mediaDevices.getUserMedia({
-        video: selectedCameraId ? { deviceId: { exact: selectedCameraId }, width: 1280, height: 720 } : true,
-        audio: true,
-      });
-      streamRef.current = media;
-      if (videoRef.current) {
-        videoRef.current.srcObject = media;
-        await videoRef.current.play();
+      let media: MediaStream;
+      try {
+        media = await navigator.mediaDevices.getUserMedia({
+          video: selectedCameraId ? { deviceId: { ideal: selectedCameraId }, width: { ideal: 1280 }, height: { ideal: 720 } } : true,
+          audio: true,
+        });
+      } catch {
+        // Fallback without audio or strict constraints (e.g. camera without mic or mobile Safari)
+        media = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
+      await attachMediaToVideo(media);
       setSourceMode("camera");
-      push({ title: "Camera & Mic Connected", description: "Live video composited inside Broadcast Studio", variant: "success" });
+      // Refresh device labels after permission grant
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      setCameras(devs.filter((d) => d.kind === "videoinput"));
+      push({ title: "Camera Connected", description: "Live feed active in Broadcast Monitor", variant: "success" });
     } catch (err: any) {
-      push({ title: "Camera Access Failed", description: err.message, variant: "error" });
+      const msg = err?.message || "Camera permission denied or no camera detected.";
+      setCaptureWarning(msg);
+      push({ title: "Camera Access Failed", description: msg, variant: "error" });
     }
   };
 
   const connectScreenShare = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      const msg =
+        "Screen Sharing requires a desktop browser on HTTPS or http://localhost (mobile browsers do not support getDisplayMedia).";
+      setCaptureWarning(msg);
+      push({ title: "Screen Share Unavailable", description: msg, variant: "error" });
+      return;
+    }
     try {
       stopMediaTracks();
-      const media = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-      streamRef.current = media;
-      if (videoRef.current) {
-        videoRef.current.srcObject = media;
-        await videoRef.current.play();
-      }
+      const media = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      await attachMediaToVideo(media);
       setSourceMode("screen");
       push({ title: "Screen Feed Active", variant: "success" });
     } catch (err: any) {
-      push({ title: "Screen Share Cancelled", description: err.message, variant: "info" });
+      push({ title: "Screen Share Cancelled", description: err?.message || "Cancelled", variant: "info" });
     }
+  };
+
+  const handleBackdropUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      stopMediaTracks();
+      setCustomImage(img);
+      setSourceMode("image");
+      push({ title: "Custom Studio Backdrop Loaded", variant: "success" });
+    };
+    img.src = URL.createObjectURL(file);
   };
 
   const createMixedStream = (): MediaStream => {
@@ -374,7 +419,14 @@ export function BroadcastControlPage() {
 
   return (
     <div className="w-full space-y-6">
-      <video ref={videoRef} muted playsInline className="hidden" />
+      {/* Offscreen rendered (never display:none so Safari/Chrome always decode live video frames to canvas) */}
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        autoPlay
+        className="pointer-events-none fixed -left-[9999px] top-0 h-px w-px opacity-0"
+      />
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -415,8 +467,18 @@ export function BroadcastControlPage() {
               <Button size="sm" variant={sourceMode === "screen" ? "primary" : "outline"} onClick={connectScreenShare}>
                 <Monitor className="h-3.5 w-3.5" /> Share Screen
               </Button>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-theme-primary hover:border-sky-500">
+                Upload Backdrop
+                <input type="file" accept="image/*" className="hidden" onChange={handleBackdropUpload} />
+              </label>
             </div>
           </div>
+
+          {captureWarning && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-600 dark:text-amber-200">
+              {captureWarning}
+            </div>
+          )}
 
           <div className="overflow-hidden rounded-2xl border border-[var(--border-color)] bg-black">
             <canvas ref={canvasRef} width={1280} height={720} className="w-full aspect-video block" />

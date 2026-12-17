@@ -9,7 +9,7 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
 from app.models import Base
 from app.services.seed import ensure_roles_and_permissions, seed_demo_data
-from app.api.routes import auth, tournaments, teams, players, auction, reports, system, subscriptions, broadcast
+from app.api.routes import auth, tournaments, teams, players, auction, reports, system, subscriptions, broadcast, matches
 
 settings = get_settings()
 
@@ -55,6 +55,8 @@ app.include_router(reports.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(subscriptions.router, prefix="/api")
 app.include_router(broadcast.router)
+app.include_router(matches.router)
+app.include_router(matches.ws_router)
 
 # WebSocket route mounted cleanly at /ws/auction/{tournament_id}
 app.include_router(auction.ws_router)

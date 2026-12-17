@@ -6,6 +6,7 @@ import { formatINR } from "@/lib/utils";
 import { LoginPage } from "@/pages/AuthPages";
 import { LiveHubPage } from "@/pages/LiveHubPage";
 import { SellerPage } from "@/pages/SellerPage";
+import { MatchCenterPage } from "@/pages/MatchCenterPage";
 import { useThemeStore } from "@/stores/useThemeStore";
 
 class MockWebSocket {
@@ -31,7 +32,7 @@ beforeEach(() => {
   );
 });
 
-describe("CricPulse Pro v2 Frontend", () => {
+describe("CricPulse Pro League OS Frontend", () => {
   it("formats Indian currency correctly", () => {
     expect(formatINR(500000)).toBe("₹5,00,000");
     expect(formatINR(10000000, true)).toBe("₹1.00 Cr");
@@ -73,7 +74,7 @@ describe("CricPulse Pro v2 Frontend", () => {
     expect(screen.queryByText(/Plans & Seller Store/i)).not.toBeInTheDocument();
   });
 
-  it("renders standalone SellerPage with interactive demo and commercial checkout", () => {
+  it("renders standalone SellerPage with 3-USP showcase and Razorpay/Resend checkout", () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -82,7 +83,20 @@ describe("CricPulse Pro v2 Frontend", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText(/Feel the IPL Auction Experience/i)).toBeInTheDocument();
-    expect(screen.getByText(/Buy Software & Generate Bundle/i)).toBeInTheDocument();
+    expect(screen.getByText(/Experience All 3 Core USPs Live/i)).toBeInTheDocument();
+    expect(screen.getByText(/Buy License & Email Receipt/i)).toBeInTheDocument();
+  });
+
+  it("renders MatchCenterPage with live scorer and points table tabs", () => {
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <MatchCenterPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText(/Match Management & Live Commentary/i)).toBeInTheDocument();
+    expect(screen.getByText("Points Table & NRR")).toBeInTheDocument();
   });
 });

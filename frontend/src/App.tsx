@@ -17,6 +17,7 @@ import { PublicDisplayPage } from "@/pages/PublicDisplayPage";
 import { BroadcastControlPage } from "@/pages/BroadcastControlPage";
 import { ObsOverlayPage } from "@/pages/ObsOverlaysPage";
 import { SellerPage } from "@/pages/SellerPage";
+import { MatchCenterPage } from "@/pages/MatchCenterPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -70,6 +71,7 @@ export function AppRoutes() {
       <Route path="/forgot-password" element={<Layout><ForgotPasswordPage /></Layout>} />
       <Route path="/register/team" element={<Layout><TeamRegisterPage /></Layout>} />
       <Route path="/register/player" element={<Layout><PlayerRegisterPage /></Layout>} />
+      <Route path="/matches" element={<Layout><MatchCenterPage /></Layout>} />
 
       <Route
         path="/admin"

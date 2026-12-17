@@ -17,6 +17,7 @@ from app.schemas.schemas import (
     TeamRegisterRequest,
     TeamUpdateRequest,
 )
+from app.services.email_service import send_transactional_email
 from app.services.utils import create_notification, generate_qr_code, log_audit, save_uploaded_file
 
 router = APIRouter(prefix="/teams", tags=["Teams"])
@@ -295,6 +296,12 @@ def review_team(
     )
     db.commit()
     db.refresh(team)
+    if team.owner_email:
+        send_transactional_email(
+            team.owner_email,
+            f"Team Registration {payload.decision.title()}: {team.name}",
+            f"<p>Your team <strong>{team.name}</strong> ({team.team_code}) has been <strong>{payload.decision}</strong>.</p>",
+        )
     return serialize_team(team, db)
 
 

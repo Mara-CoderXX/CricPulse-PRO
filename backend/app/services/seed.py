@@ -7,6 +7,7 @@ from app.models.tournament import AuctionSetting, PlayerCategory, Tournament, To
 from app.models.team import Team, TeamBidder, TeamMember
 from app.models.player import Player, PlayerRegistration
 from app.models.auction import AuctionQueue, AuctionSession, PurseTransaction
+from app.models.match import Match
 from app.services.utils import generate_qr_code
 
 
@@ -394,6 +395,22 @@ def seed_demo_data(db: Session) -> None:
                 queue_order=order_idx,
                 lot_number=f"LOT-{order_idx:03d}",
                 status="waiting",
+            )
+        )
+
+    # Seed Opening Match fixture between first two approved teams
+    approved_teams = db.query(Team).filter(Team.tournament_id == tournament.id, Team.status == "approved").order_by(Team.id.asc()).all()
+    if len(approved_teams) >= 2:
+        db.add(
+            Match(
+                tournament_id=tournament.id,
+                match_number=1,
+                match_title=f"Match 1: {approved_teams[0].short_name} vs {approved_teams[1].short_name}",
+                team_a_id=approved_teams[0].id,
+                team_b_id=approved_teams[1].id,
+                venue=tournament.venue,
+                overs_limit=20,
+                status="scheduled",
             )
         )
 

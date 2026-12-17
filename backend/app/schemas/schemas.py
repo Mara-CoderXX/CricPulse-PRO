@@ -244,3 +244,57 @@ class PurchaseSubscriptionRequest(BaseModel):
 class ActivateLicenseRequest(BaseModel):
     license_key: str = Field(..., min_length=6, max_length=64)
     device_label: Optional[str] = "Primary Auction Server"
+
+
+class CheckoutOrderVerifyRequest(BaseModel):
+    plan_code: str
+    buyer_name: str = Field(..., min_length=2, max_length=150)
+    buyer_email: LocalEmail
+    organization_name: str = Field(..., min_length=2, max_length=200)
+    device_label: Optional[str] = "Oracle Cloud / Primary Server"
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+class TestEmailRequest(BaseModel):
+    to_email: LocalEmail
+
+
+# --- Match Management & Live Commentary ---
+class MatchCreateRequest(BaseModel):
+    tournament_id: int
+    team_a_id: int
+    team_b_id: int
+    venue: Optional[str] = None
+    overs_limit: int = Field(20, ge=1, le=50)
+    match_title: Optional[str] = None
+
+
+class TossStartRequest(BaseModel):
+    toss_winner_id: int
+    toss_decision: str = Field(..., pattern="^(bat|bowl)$")
+    striker_player_id: int
+    non_striker_player_id: int
+    bowler_player_id: int
+
+
+class BallEventRequest(BaseModel):
+    runs_off_bat: int = Field(0, ge=0, le=6)
+    extra_type: str = Field("none", pattern="^(none|wide|noball|bye|legbye)$")
+    extra_runs: int = Field(0, ge=0, le=7)
+    is_wicket: bool = False
+    wicket_type: Optional[str] = None
+    dismissed_player_id: Optional[int] = None
+    new_batsman_id: Optional[int] = None
+    commentary_text: Optional[str] = None
+
+
+class ChangeBowlerRequest(BaseModel):
+    bowler_player_id: int
+
+
+class StartSecondInningsRequest(BaseModel):
+    striker_player_id: int
+    non_striker_player_id: int
+    bowler_player_id: int

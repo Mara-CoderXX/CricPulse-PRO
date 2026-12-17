@@ -13,6 +13,7 @@ from app.models.player import Player, PlayerRegistration
 from app.models.team import Team
 from app.models.tournament import PlayerCategory, Tournament
 from app.schemas.schemas import ApprovalDecision, PlayerRegisterRequest, PlayerUpdateRequest
+from app.services.email_service import send_transactional_email
 from app.services.utils import create_notification, generate_qr_code, log_audit, save_uploaded_file
 
 router = APIRouter(prefix="/players", tags=["Players"])
@@ -283,6 +284,12 @@ def review_player(
     )
     db.commit()
     db.refresh(player)
+    if player.email:
+        send_transactional_email(
+            player.email,
+            f"Player Registration {payload.decision.title()}: {player.full_name}",
+            f"<p>Your registration ({player.player_code}) has been <strong>{payload.decision}</strong>. Base Price: ₹{int(player.base_price):,}.</p>",
+        )
     return serialize_player(player, db)
 
 
