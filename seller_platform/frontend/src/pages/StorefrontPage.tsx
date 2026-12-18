@@ -92,7 +92,7 @@ export function StorefrontPage() {
             key: order.key_id,
             amount: order.amount_paise,
             currency: order.currency,
-            name: "CricPulse League OS",
+            name: "Satuu Bidder Pro",
             description: order.plan_name,
             order_id: order.order_id,
             prefill: { name: form.buyer_name, email: form.buyer_email },
@@ -143,7 +143,7 @@ export function StorefrontPage() {
               <Trophy className="h-5 w-5 text-white" />
             </div>
             <div>
-              <div className="font-display text-xl font-bold tracking-wider">CRICPULSE <span className="text-cyan-400">SELLER STORE</span></div>
+              <div className="font-display text-xl font-bold tracking-wider">SATUU BIDDER PRO <span className="text-cyan-400">SELLER STORE</span></div>
               <div className="text-[10px] uppercase tracking-widest text-slate-400">Independent Commercial Licensing Platform</div>
             </div>
           </div>

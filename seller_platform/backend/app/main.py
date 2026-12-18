@@ -88,7 +88,7 @@ def seed_seller_data(db: Session) -> None:
             VendorAdmin(
                 email=settings.DEFAULT_VENDOR_EMAIL,
                 username=settings.DEFAULT_VENDOR_USERNAME,
-                full_name="CricPulse Vendor Owner",
+                full_name="Satuu Bidder Pro Vendor Owner",
                 hashed_password=pw,
             )
         )
@@ -408,12 +408,12 @@ def verify_checkout(payload: VerifyCheckoutRequest, db: Session = Depends(get_db
     db.refresh(lic)
 
     html = (
-        f"<h2>CricPulse Pro License Key: {key}</h2>"
+        f"<h2>Satuu Bidder Pro License Key: {key}</h2>"
         f"<p>Organization: <strong>{lic.organization_name}</strong></p>"
         f"<p>Plan: {plan.name} (Valid {plan.duration_days} days)</p>"
         f"<p>Paste this key into your Customer App → Super Admin → Subscription tab.</p>"
     )
-    email_res = send_seller_email(db, lic.buyer_email, f"Your CricPulse License Key: {key}", html)
+    email_res = send_seller_email(db, lic.buyer_email, f"Your Satuu Bidder Pro License Key: {key}", html)
     out = _serialize_license(lic, plan)
     out["email_receipt"] = email_res
     return out
@@ -451,8 +451,8 @@ def download_deploy_kit(license_key: str, db: Session = Depends(get_db)):
         zf.writestr(
             "README_DEPLOY.txt",
             (
-                f"CRICPULSE PRO CUSTOMER DEPLOY KIT\n"
-                f"=================================\n"
+                f"SATUU BIDDER PRO CUSTOMER DEPLOY KIT\n"
+                f"====================================\n"
                 f"License Key:  {lic.license_key}\n"
                 f"Plan:         {plan.name if plan else 'Commercial'}\n"
                 f"Organization: {lic.organization_name}\n\n"
@@ -470,7 +470,7 @@ def download_deploy_kit(license_key: str, db: Session = Depends(get_db)):
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": f"attachment; filename=CricPulse_Customer_Kit_{lic.license_key}.zip"},
+        headers={"Content-Disposition": f"attachment; filename=Satuu_Bidder_Pro_Kit_{lic.license_key}.zip"},
     )
 
 
@@ -589,7 +589,7 @@ def vendor_test_email(
     return send_seller_email(
         db,
         payload.to_email,
-        "CricPulse Seller Server · Resend Check",
+        "Satuu Bidder Pro Seller Server · Resend Check",
         "<p>Your Seller Platform Resend integration is active.</p>",
     )
 

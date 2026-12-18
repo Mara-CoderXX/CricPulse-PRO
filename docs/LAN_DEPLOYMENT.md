@@ -1,10 +1,10 @@
 # Local Network (LAN) & Offline Tournament Deployment
 
-CricPulse Pro is engineered to run 100% offline on a local Wi-Fi router or Ethernet switch without external internet access. All fonts (`@fontsource`), icons, QR codes, and uploaded images are stored and served locally.
+Satuu Bidder Pro is engineered to run 100% offline on a local Wi-Fi router or Ethernet switch without external internet access. All fonts (`@fontsource`), icons, QR codes, and uploaded images are stored and served locally.
 
 ## Topology
 
-1. **Central Server Laptop**: Runs the CricPulse Pro FastAPI server (serving API, WebSockets, built React frontend, and local uploads on port `8000`).
+1. **Central Server Laptop**: Runs the Satuu Bidder Pro FastAPI server (serving API, WebSockets, built React frontend, and local uploads on port `8000`).
 2. **Auctioneer / Operator Laptop**: Opens `http://<SERVER_LAN_IP>:8000/auction/operator`.
 3. **Team Table Laptops / Tablets**: Open `http://<SERVER_LAN_IP>:8000/team` (each team signs in with their `team_owner` or `team_bidder` credentials).
 4. **Venue Projector / LED Screen**: Opens `http://<SERVER_LAN_IP>:8000/display/1` in fullscreen (`F11`).

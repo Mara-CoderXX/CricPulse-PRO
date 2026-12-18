@@ -1,6 +1,6 @@
 # Oracle Cloud Free Tier + Free Domain Deployment Guide
 
-CricPulse Pro runs seamlessly on **Oracle Cloud Infrastructure (OCI) Always-Free ARM/AMD VMs** paired with a free domain (such as DuckDNS, Cloudflare, or No-IP) and automatic Let's Encrypt HTTPS via Caddy.
+Satuu Bidder Pro runs seamlessly on **Oracle Cloud Infrastructure (OCI) Always-Free ARM/AMD VMs** paired with a free domain (such as DuckDNS, Cloudflare, or No-IP) and automatic Let's Encrypt HTTPS via Caddy.
 
 ## 1. Provision Your Free Oracle Cloud VM
 
@@ -28,7 +28,7 @@ sudo usermod -aG docker $USER
 ## 3. Point Your Free Domain & Enable Free Auto-HTTPS
 
 1. Point an `A` record on your free domain (e.g. `myauction.duckdns.org`) to your Oracle VM's Public IPv4 address.
-2. From the downloaded **CricPulse Software Bundle (.zip)**, edit `Caddyfile`:
+2. From the downloaded **Satuu Bidder Pro Software Bundle (.zip)**, edit `Caddyfile`:
    ```caddy
    myauction.duckdns.org {
        reverse_proxy frontend:80
@@ -43,4 +43,4 @@ sudo usermod -aG docker $USER
 ## 4. Access Across Every OS
 
 - **macOS & Windows**: Open `https://myauction.duckdns.org` in Chrome/Edge and click **Install App** (or run the local bundle scripts).
-- **Android & iOS**: Open `https://myauction.duckdns.org` in Chrome/Safari and tap **Add to Home Screen** — CricPulse Pro runs as an installable mobile/tablet app!
+- **Android & iOS**: Open `https://myauction.duckdns.org` in Chrome/Safari and tap **Add to Home Screen** — Satuu Bidder Pro runs as an installable mobile/tablet app!

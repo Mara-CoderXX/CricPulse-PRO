@@ -183,8 +183,8 @@ def send_test_email(
 ):
     res = send_transactional_email(
         payload.to_email,
-        "CricPulse Pro · Resend Integration Check",
-        "<p>Your CricPulse Pro transactional email delivery via <strong>Resend</strong> is working.</p>",
+        "Satuu Bidder Pro · Resend Integration Check",
+        "<p>Your Satuu Bidder Pro transactional email delivery via <strong>Resend</strong> is working.</p>",
         db=db,
     )
     return res

@@ -102,7 +102,7 @@ const CHAPTERS = [
     walkthrough: [
       "Oracle Cloud Free Tier + Free Domain: Deploy using Docker Compose + Caddyfile from your downloaded Software Bundle (.zip) to get automatic free HTTPS on your domain.",
       "Offline Venue LAN Mode: Run `./scripts/start_local.sh` on one host laptop. Open LAN & Backups tab to copy the `http://192.168.x.x:8000` URL for all tables and the projector.",
-      "Android & iOS Tablets: Open the server URL in Chrome (Android) or Safari (iOS) and tap 'Add to Home Screen' to install CricPulse Pro as a full-screen app.",
+      "Android & iOS Tablets: Open the server URL in Chrome (Android) or Safari (iOS) and tap 'Add to Home Screen' to install Satuu Bidder Pro as a full-screen app.",
       "Disaster Recovery: Click 'Create Backup Now' in LAN & Backups before the auction starts and at every tea break. Super Admin can restore any snapshot in one click.",
     ],
     example: "Hybrid Resilience: Even if a tablet loses Wi-Fi mid-bid and reconnects 10 seconds later, the WebSocket automatically triggers `state.sync` to restore exact bid & timer state.",

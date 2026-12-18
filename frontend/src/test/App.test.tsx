@@ -31,7 +31,7 @@ beforeEach(() => {
   );
 });
 
-describe("CricPulse Customer League OS Frontend", () => {
+describe("Satuu Bidder Pro Customer League OS Frontend", () => {
   it("formats Indian currency correctly", () => {
     expect(formatINR(500000)).toBe("₹5,00,000");
     expect(formatINR(10000000, true)).toBe("₹1.00 Cr");
@@ -55,7 +55,7 @@ describe("CricPulse Customer League OS Frontend", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText(/Sign In to CricPulse/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sign In to Satuu Bidder Pro/i)).toBeInTheDocument();
     expect(screen.getByText("Operator")).toBeInTheDocument();
     expect(screen.getByText("Super Admin")).toBeInTheDocument();
   });

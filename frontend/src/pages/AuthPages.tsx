@@ -60,7 +60,7 @@ export function LoginPage() {
           </div>
           <div>
             <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-theme-primary">
-              Sign In to CricPulse
+              Sign In to Satuu Bidder Pro
             </h1>
             <p className="text-xs text-theme-muted">5 streamlined roles for fast tournament operations</p>
           </div>

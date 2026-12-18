@@ -836,7 +836,7 @@ export function AdminDashboardPage() {
                     onChange={(e) => setIntegForm({ ...integForm, resend_api_key: e.target.value })}
                   />
                   <Input
-                    placeholder={`From Email (${integrations?.email_from || "CricPulse League <onboarding@resend.dev>"})`}
+                    placeholder={`From Email (${integrations?.email_from || "Satuu Bidder Pro <onboarding@resend.dev>"})`}
                     value={integForm.email_from}
                     onChange={(e) => setIntegForm({ ...integForm, email_from: e.target.value })}
                   />

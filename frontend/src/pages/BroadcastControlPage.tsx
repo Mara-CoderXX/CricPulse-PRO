@@ -524,7 +524,7 @@ export function BroadcastControlPage() {
                 {isRecording ? "Stop Recording" : "Record Locally"}
               </Button>
               {recordedUrl && (
-                <a href={recordedUrl} download={`CricPulse_Broadcast_${Date.now()}.webm`}>
+                <a href={recordedUrl} download={`Satuu_Bidder_Pro_Broadcast_${Date.now()}.webm`}>
                   <Button size="sm" variant="success">
                     <Download className="h-3.5 w-3.5" /> Download Video
                   </Button>

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-echo "=== CricPulse Pro Local LAN Launcher ==="
+echo "=== Satuu Bidder Pro Local LAN Launcher ==="
 
 if [ ! -d "$ROOT_DIR/frontend/dist" ]; then
   echo "[1/3] Building frontend bundle for offline LAN serving..."
@@ -29,7 +29,7 @@ finally:
 PY
 )
 
-echo "[3/3] Starting CricPulse Pro Server..."
+echo "[3/3] Starting Satuu Bidder Pro Server..."
 echo "  Local Access: http://127.0.0.1:8000"
 echo "  LAN Access:   http://${LAN_IP}:8000"
 echo "  Projector:    http://${LAN_IP}:8000/display/1"

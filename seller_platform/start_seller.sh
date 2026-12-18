@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$ROOT_DIR/.." && pwd)"
 
-echo "=== CricPulse Independent Seller & License Server ==="
+echo "=== Satuu Bidder Pro Independent Seller & License Server ==="
 echo "Building Seller Frontend..."
 npm --prefix "$ROOT_DIR/frontend" run build
 

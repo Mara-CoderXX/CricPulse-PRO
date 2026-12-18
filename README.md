@@ -1,4 +1,4 @@
-# CricPulse Pro — IPL-Inspired Cricket Auction & Live Broadcast System
+# Satuu Bidder Pro — IPL-Inspired Cricket Auction & Live Broadcast System
 
 A production-ready, full-stack **Cricket Auction Management & Live Broadcast Platform** for city-level and district-level cricket tournaments, built with **FastAPI**, **SQLAlchemy**, **Alembic**, **WebSockets**, **React**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, **TanStack Query**, and **Zustand**.
 

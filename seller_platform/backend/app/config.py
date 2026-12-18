@@ -13,7 +13,7 @@ class SellerSettings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "CricPulse Seller & License Server"
+    APP_NAME: str = "Satuu Bidder Pro · Seller & License Server"
     PORT: int = 8100
     DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'seller_platform.db'}"
     SECRET_KEY: str = "seller-platform-secret-change-in-production-2026"
@@ -29,7 +29,7 @@ class SellerSettings(BaseSettings):
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = "CricPulse Store <onboarding@resend.dev>"
+    EMAIL_FROM: str = "Satuu Bidder Pro Store <onboarding@resend.dev>"
 
 
 @lru_cache

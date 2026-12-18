@@ -105,7 +105,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </div>
               <div>
                 <div className="font-display text-lg font-bold tracking-wider text-theme-primary leading-none">
-                  CRICPULSE <span className="text-sky-500">PRO</span>
+                  SATUU BIDDER <span className="text-sky-500">PRO</span>
                 </div>
                 <div className="text-[10px] uppercase tracking-[0.2em] text-theme-muted">
                   Auction &amp; Broadcast

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "CricPulse Pro League OS"
+    APP_NAME: str = "Satuu Bidder Pro"
     APP_VERSION: str = "2.2.0"
     ENVIRONMENT: str = "development"
     HOST: str = "0.0.0.0"
@@ -41,7 +41,7 @@ class Settings(BaseSettings):
 
     # Resend Transactional Email Integration (Customer League Notifications)
     RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = "CricPulse League <onboarding@resend.dev>"
+    EMAIL_FROM: str = "Satuu Bidder Pro <onboarding@resend.dev>"
 
     # Remote Seller / License Server URL (completely separate seller_platform server)
     LICENSE_SERVER_URL: str = "http://127.0.0.1:8100"
