@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TeamDashboardPage } from "@/pages/TeamDashboardPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
-import { ForgotPasswordPage } from "@/pages/AuthPages";
+import { ForgotPasswordPage, LoginPage } from "@/pages/AuthPages";
 import { TeamRegisterPage } from "@/pages/TeamRegisterPage";
 import { SellerPortalPage } from "@/pages/SellerPortalPage";
 import { BuyersPage } from "@/pages/BuyersPage";
@@ -534,5 +534,55 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
     );
     expect(screen.getByDisplayValue("BP-DT-01")).toBeInTheDocument();
     expect(screen.getByDisplayValue("act-tok-777")).toBeInTheDocument();
+  });
+
+  it("shows Continue with Google when enabled and exchanges OAuth session cookie on callback", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/system/public-config")) {
+          return new Response(JSON.stringify({ demo_mode: false, google_oauth_enabled: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/auth/refresh")) {
+          return new Response(
+            JSON.stringify({
+              access_token: "oauth-jwt",
+              refresh_token: "oauth-ref",
+              user: {
+                id: 50,
+                email: "oauth.fan@gmail.com",
+                username: "oauth_fan",
+                full_name: "OAuth Fan",
+                role_name: "viewer",
+                role_display_name: "Viewer",
+                permissions: [],
+                is_active: true,
+                is_verified: true,
+                oauth_providers: ["google"],
+                created_at: new Date().toISOString(),
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter initialEntries={["/login?oauth=success"]}>
+          <LoginPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Continue with Google/i })).toBeInTheDocument();
+      expect(useAuthStore.getState().token).toBe("oauth-jwt");
+    });
   });
 });

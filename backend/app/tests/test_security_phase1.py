@@ -156,3 +156,117 @@ def test_pii_redacted_for_public_and_auction_audit_events_recorded(client):
         assert events_count >= 1
     finally:
         db.close()
+
+
+def test_google_oauth_pkce_state_linking_and_role_safety(client, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from app.api.routes import auth as auth_routes
+    from app.api.routes import system as system_routes
+    from app.models.auth import UserOAuthAccount
+
+    # Unconfigured -> disabled in public-config and 503 on start
+    monkeypatch.setattr(auth_routes.settings, "GOOGLE_OAUTH_CLIENT_ID", "")
+    monkeypatch.setattr(auth_routes.settings, "GOOGLE_OAUTH_CLIENT_SECRET", "")
+    pub_off = client.get("/api/system/public-config")
+    assert pub_off.status_code == 200
+    assert pub_off.json()["google_oauth_enabled"] is False
+    assert client.get("/api/auth/oauth/google/start", follow_redirects=False).status_code == 503
+
+    # Configure Google OAuth cleanly via monkeypatch
+    monkeypatch.setattr(auth_routes.settings, "GOOGLE_OAUTH_CLIENT_ID", "test-client-id")
+    monkeypatch.setattr(auth_routes.settings, "GOOGLE_OAUTH_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setattr(system_routes.settings, "GOOGLE_OAUTH_CLIENT_ID", "test-client-id")
+    monkeypatch.setattr(system_routes.settings, "GOOGLE_OAUTH_CLIENT_SECRET", "test-client-secret")
+
+    pub_on = client.get("/api/system/public-config")
+    assert pub_on.status_code == 200
+    assert pub_on.json()["google_oauth_enabled"] is True
+
+    client.cookies.clear()
+    start = client.get("/api/auth/oauth/google/start", follow_redirects=False)
+    assert start.status_code == 302
+    loc = start.headers["location"]
+    assert "accounts.google.com/o/oauth2/v2/auth" in loc
+    qs = parse_qs(urlparse(loc).query)
+    assert qs["code_challenge_method"] == ["S256"]
+    state_val = qs["state"][0]
+
+    # Forged state / wrong CSRF cookie fails closed (and clears cookie)
+    bad_cb = client.get(
+        f"/api/auth/oauth/google/callback?code=abc&state={state_val}",
+        cookies={"cricpulse_oauth_nonce": "wrong-nonce"},
+        follow_redirects=False,
+    )
+    assert bad_cb.status_code == 302
+    assert "oauth_error=csrf_state_mismatch" in bad_cb.headers["location"]
+
+    # Re-initiate clean PKCE flow for valid callback test
+    client.cookies.clear()
+    start = client.get("/api/auth/oauth/google/start", follow_redirects=False)
+    assert start.status_code == 302
+    state_val = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+
+    # Mock Google token & userinfo endpoints
+    mock_profile = {"sub": "google-sub-12345", "email": "oauth.fan@gmail.com", "email_verified": True, "name": "OAuth Fan"}
+
+    class FakeResp:
+        def __init__(self, payload, status_code=200):
+            self._payload = payload
+            self.status_code = status_code
+
+        def json(self):
+            return self._payload
+
+    monkeypatch.setattr(
+        auth_routes.httpx,
+        "post",
+        lambda url, data=None, timeout=10.0: FakeResp({"access_token": "google-tok-xyz"}),
+    )
+    monkeypatch.setattr(
+        auth_routes.httpx,
+        "get",
+        lambda url, headers=None, timeout=10.0: FakeResp(mock_profile),
+    )
+
+    # First time: new user defaults strictly to viewer role and gets session cookies
+    cb = client.get(
+        f"/api/auth/oauth/google/callback?code=auth-code-1&state={state_val}",
+        follow_redirects=False,
+    )
+    assert cb.status_code == 302
+    assert cb.headers["location"].endswith("/login?oauth=success")
+    csrf_tok = cb.cookies.get("cricpulse_csrf")
+    assert csrf_tok
+
+    # Frontend exchanges HttpOnly refresh cookie + CSRF token for bearer session
+    ref = client.post("/api/auth/refresh", headers={"X-CSRF-Token": csrf_tok})
+    assert ref.status_code == 200, ref.text
+    ref_data = ref.json()
+    assert ref_data["user"]["email"] == "oauth.fan@gmail.com"
+    assert ref_data["user"]["role_name"] == "viewer"
+    assert "google" in ref_data["user"]["oauth_providers"]
+
+    # Existing email preserves existing role (operator) while linking Google sub
+    client.cookies.clear()
+    start2 = client.get("/api/auth/oauth/google/start", follow_redirects=False)
+    state2 = parse_qs(urlparse(start2.headers["location"]).query)["state"][0]
+    mock_profile["sub"] = "google-sub-op-99"
+    mock_profile["email"] = "operator@cricpulse.local"
+    mock_profile["name"] = "Auction Operator"
+
+    cb2 = client.get(
+        f"/api/auth/oauth/google/callback?code=auth-code-2&state={state2}",
+        follow_redirects=False,
+    )
+    assert cb2.status_code == 302
+    assert cb2.headers["location"].endswith("/login?oauth=success")
+    ref2 = client.post("/api/auth/refresh", headers={"X-CSRF-Token": cb2.cookies.get("cricpulse_csrf")})
+    assert ref2.status_code == 200
+    assert ref2.json()["user"]["role_name"] == "operator"
+
+    db = db_mod.SessionLocal()
+    try:
+        links = db.query(UserOAuthAccount).filter(UserOAuthAccount.provider == "google").all()
+        assert len(links) == 2
+    finally:
+        db.close()
