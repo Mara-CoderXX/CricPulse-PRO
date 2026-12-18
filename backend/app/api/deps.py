@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.database import get_db
 from app.core.rate_limit import get_client_ip, rate_limiter
 from app.core.security import decode_token
-from app.models.auth import RolePermission, User, UserSession
+from app.models.auth import RolePermission, User, UserOAuthAccount, UserSession
 from app.models.player import Player
 from app.models.team import Team, TeamBidder
 from app.models.tenant import Organisation, OrganisationMember, UserPreference
@@ -54,6 +54,7 @@ def build_user_context(user: User, db: Session) -> dict:
     effective_mode = (pref.interface_mode if pref and pref.interface_mode else None) or (
         org.default_interface_mode if org else "simple"
     )
+    oauth_rows = db.query(UserOAuthAccount.provider).filter(UserOAuthAccount.user_id == user.id).all()
     return {
         "id": user.id,
         "email": user.email,
@@ -75,6 +76,7 @@ def build_user_context(user: User, db: Session) -> dict:
         "onboarding_completed": org.onboarding_completed if org else True,
         "locale": pref.locale if pref and pref.locale else "en-IN",
         "timezone": pref.timezone if pref and pref.timezone else "Asia/Kolkata",
+        "oauth_providers": sorted({row[0] for row in oauth_rows}),
         "created_at": user.created_at,
     }
 

@@ -531,6 +531,14 @@ export function SettingsPage() {
                   <div className="font-semibold text-sky-500 truncate mt-0.5">{user.team_name}</div>
                 </div>
               )}
+              {(user?.oauth_providers?.length ?? 0) > 0 && (
+                <div>
+                  <div className="text-theme-muted">Connected Sign-In</div>
+                  <div className="font-semibold capitalize text-emerald-500 truncate mt-0.5">
+                    {user?.oauth_providers?.join(", ")}
+                  </div>
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleSaveProfile} className="space-y-4">

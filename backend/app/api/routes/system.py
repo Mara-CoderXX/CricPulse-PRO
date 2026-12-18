@@ -41,6 +41,7 @@ def get_public_config():
         "version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
         "demo_mode": bool(settings.AUTO_SEED_DEMO and env_lower != "production"),
+        "google_oauth_enabled": settings.google_oauth_enabled,
     }
 
 

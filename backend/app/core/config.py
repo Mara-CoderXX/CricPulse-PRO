@@ -73,6 +73,20 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
     SELLER_ALERT_EMAIL: str = ""
 
+    # Google OAuth 2.0 (Optional Social Sign-In for Customer Accounts)
+    GOOGLE_OAUTH_CLIENT_ID: str = ""
+    GOOGLE_OAUTH_CLIENT_SECRET: str = ""
+    GOOGLE_OAUTH_REDIRECT_URI: str = ""
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        return bool(self.GOOGLE_OAUTH_CLIENT_ID.strip() and self.GOOGLE_OAUTH_CLIENT_SECRET.strip())
+
+    def get_google_redirect_uri(self) -> str:
+        if self.GOOGLE_OAUTH_REDIRECT_URI.strip():
+            return self.GOOGLE_OAUTH_REDIRECT_URI.strip()
+        return f"{self.APP_PUBLIC_URL.rstrip('/')}/api/auth/oauth/google/callback"
+
     # Remote Seller / License Server URL (optional for standalone LAN)
     LICENSE_SERVER_URL: str = "http://127.0.0.1:8100"
 

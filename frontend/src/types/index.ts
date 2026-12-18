@@ -19,6 +19,7 @@ export interface User {
   onboarding_completed?: boolean;
   locale?: string;
   timezone?: string;
+  oauth_providers?: string[];
   created_at: string;
 }
 

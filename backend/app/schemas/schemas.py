@@ -75,6 +75,7 @@ class UserOut(BaseModel):
     onboarding_completed: bool = True
     locale: str = "en-IN"
     timezone: str = "Asia/Kolkata"
+    oauth_providers: List[str] = []
     created_at: datetime
 
 

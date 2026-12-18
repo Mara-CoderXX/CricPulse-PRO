@@ -1,7 +1,14 @@
+import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import re
 import secrets
 from typing import List, Optional
+from urllib.parse import urlencode
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
+import httpx
 import jwt
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
@@ -23,7 +30,7 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
-from app.models.auth import PasswordResetToken, Role, User, UserSession
+from app.models.auth import PasswordResetToken, Role, User, UserOAuthAccount, UserSession
 from app.models.tenant import Organisation, OrganisationMember, UserPreference
 from app.services.entitlements import check_usage_limit, get_current_organisation
 from app.schemas.schemas import (
@@ -333,6 +340,203 @@ def logout(
     db.commit()
     _clear_auth_cookies(response)
     return {"message": "Logged out successfully"}
+
+
+def _oauth_error_redirect(reason: str) -> RedirectResponse:
+    target = f"{settings.APP_PUBLIC_URL.rstrip('/')}/login?{urlencode({'oauth_error': reason})}"
+    resp = RedirectResponse(url=target, status_code=302)
+    resp.delete_cookie("cricpulse_oauth_nonce", path="/api/auth/oauth")
+    return resp
+
+
+@router.get("/oauth/google/start")
+def google_oauth_start(request: Request):
+    ip = get_client_ip(request)
+    check_rate_limit(f"oauth_start:{ip}", settings.RATE_LIMIT_LOGIN_PER_MIN, 60)
+    if not settings.google_oauth_enabled:
+        raise HTTPException(status_code=503, detail="Google OAuth is not configured on this installation")
+
+    code_verifier = secrets.token_urlsafe(48)
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    code_challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    nonce = secrets.token_urlsafe(24)
+
+    state_tok = jwt.encode(
+        {
+            "nonce": nonce,
+            "cv": code_verifier,
+            "aud": "oauth_state",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=10),
+        },
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM,
+    )
+    params = urlencode(
+        {
+            "client_id": settings.GOOGLE_OAUTH_CLIENT_ID.strip(),
+            "redirect_uri": settings.get_google_redirect_uri(),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state_tok,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+    resp.set_cookie(
+        key="cricpulse_oauth_nonce",
+        value=nonce,
+        httponly=True,
+        secure=bool(settings.COOKIE_SECURE),
+        samesite="lax",
+        max_age=600,
+        path="/api/auth/oauth",
+    )
+    return resp
+
+
+@router.get("/oauth/google/callback")
+def google_oauth_callback(
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    ip = get_client_ip(request)
+    check_rate_limit(f"oauth_cb:{ip}", settings.RATE_LIMIT_LOGIN_PER_MIN, 60)
+
+    if error:
+        return _oauth_error_redirect(error)
+    if not code or not state or not settings.google_oauth_enabled:
+        return _oauth_error_redirect("missing_code_or_state")
+
+    cookie_nonce = request.cookies.get("cricpulse_oauth_nonce") or ""
+    try:
+        decoded_state = decode_token(state, expected_audience="oauth_state")
+    except jwt.InvalidTokenError:
+        return _oauth_error_redirect("invalid_state")
+
+    state_nonce = str(decoded_state.get("nonce") or "")
+    code_verifier = str(decoded_state.get("cv") or "")
+    if not cookie_nonce or not state_nonce or not hmac.compare_digest(cookie_nonce, state_nonce) or not code_verifier:
+        return _oauth_error_redirect("csrf_state_mismatch")
+
+    try:
+        tok_resp = httpx.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_OAUTH_CLIENT_ID.strip(),
+                "client_secret": settings.GOOGLE_OAUTH_CLIENT_SECRET.strip(),
+                "redirect_uri": settings.get_google_redirect_uri(),
+                "grant_type": "authorization_code",
+                "code_verifier": code_verifier,
+            },
+            timeout=10.0,
+        )
+        if tok_resp.status_code != 200:
+            return _oauth_error_redirect("token_exchange_failed")
+        provider_access_token = tok_resp.json().get("access_token")
+        if not provider_access_token:
+            return _oauth_error_redirect("missing_provider_token")
+
+        info_resp = httpx.get(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {provider_access_token}"},
+            timeout=10.0,
+        )
+        if info_resp.status_code != 200:
+            return _oauth_error_redirect("userinfo_failed")
+        profile = info_resp.json()
+    except Exception:
+        return _oauth_error_redirect("oauth_network_error")
+
+    sub = str(profile.get("sub") or "").strip()
+    email_clean = str(profile.get("email") or "").strip().lower()
+    if not sub or not email_clean or profile.get("email_verified") is not True:
+        return _oauth_error_redirect("email_not_verified")
+
+    oauth_link = (
+        db.query(UserOAuthAccount)
+        .filter(UserOAuthAccount.provider == "google", UserOAuthAccount.provider_subject == sub)
+        .first()
+    )
+    user = None
+    if oauth_link:
+        user = db.query(User).options(joinedload(User.role)).filter(User.id == oauth_link.user_id).first()
+
+    if not user:
+        user = db.query(User).options(joinedload(User.role)).filter(User.email == email_clean).first()
+        if user:
+            db.add(UserOAuthAccount(user_id=user.id, provider="google", provider_subject=sub, email=email_clean))
+            user.is_verified = True
+        else:
+            viewer_role = db.query(Role).filter(Role.name == "viewer").first()
+            if not viewer_role:
+                return _oauth_error_redirect("role_missing")
+            base_uname = re.sub(r"[^a-z0-9_]+", "_", email_clean.split("@")[0]).strip("_") or "user"
+            uname = base_uname[:48]
+            while db.query(User).filter(User.username == uname).first():
+                uname = f"{base_uname[:40]}_{secrets.token_hex(2)}"
+            full_name = str(profile.get("name") or uname).strip()[:150]
+            user = User(
+                email=email_clean,
+                username=uname,
+                full_name=full_name,
+                hashed_password=hash_password(secrets.token_urlsafe(32)),
+                role_id=viewer_role.id,
+                is_active=True,
+                is_verified=True,
+            )
+            db.add(user)
+            db.flush()
+            db.add(UserOAuthAccount(user_id=user.id, provider="google", provider_subject=sub, email=email_clean))
+            default_org = (
+                db.query(Organisation)
+                .filter(Organisation.status == "active")
+                .order_by(Organisation.id.asc())
+                .first()
+            )
+            if default_org:
+                db.add(
+                    OrganisationMember(
+                        organisation_id=default_org.id,
+                        user_id=user.id,
+                        role_id=viewer_role.id,
+                        is_default=True,
+                        is_active=True,
+                    )
+                )
+            db.flush()
+            user = db.query(User).options(joinedload(User.role)).filter(User.id == user.id).first()
+
+    if not user.is_active:
+        return _oauth_error_redirect("account_disabled")
+
+    ctx = build_user_context(user, db)
+    access_token, jti, expires_at = create_access_token(user.id, user.role.name, ctx["permissions"])
+    refresh_token, refresh_jti, family_id, _ = create_refresh_token(user.id)
+
+    db.add(
+        UserSession(
+            user_id=user.id,
+            jti=jti,
+            refresh_jti_hash=hash_token(refresh_jti),
+            family_id=family_id,
+            expires_at=expires_at,
+            ip_address=ip,
+        )
+    )
+    log_audit(db, "auth.oauth_google_login", "user", user.id, user_id=user.id, ip_address=ip)
+    db.commit()
+
+    redirect = RedirectResponse(url=f"{settings.APP_PUBLIC_URL.rstrip('/')}/login?oauth=success", status_code=302)
+    redirect.delete_cookie("cricpulse_oauth_nonce", path="/api/auth/oauth")
+    _set_auth_cookies(redirect, access_token, refresh_token)
+    return redirect
 
 
 @router.get("/me", response_model=UserOut)

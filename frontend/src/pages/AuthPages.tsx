@@ -22,15 +22,17 @@ export function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const { setSession } = useAuthStore();
   const { push } = useToastStore();
   const navigate = useNavigate();
 
   const { data: pubCfg } = useQuery({
     queryKey: ["public-config"],
-    queryFn: () => apiFetch<{ demo_mode?: boolean }>("/system/public-config"),
+    queryFn: () => apiFetch<{ demo_mode?: boolean; google_oauth_enabled?: boolean }>("/system/public-config"),
   });
   const showDemoSwitcher = pubCfg ? Boolean(pubCfg.demo_mode) : true;
+  const googleOAuthEnabled = Boolean(pubCfg?.google_oauth_enabled);
 
   const routeForRole = (role: string) => {
     if (role === "super_admin") return "/admin";
@@ -39,6 +41,37 @@ export function LoginPage() {
     if (role === "player") return "/player";
     return "/";
   };
+
+  useEffect(() => {
+    const oauthStatus = searchParams.get("oauth");
+    const oauthErr = searchParams.get("oauth_error");
+    if (oauthErr) {
+      push({ title: "Google Sign-In Failed", description: oauthErr.replace(/_/g, " "), variant: "error" });
+      searchParams.delete("oauth_error");
+      setSearchParams(searchParams, { replace: true });
+      return;
+    }
+    if (oauthStatus === "success") {
+      setLoading(true);
+      apiFetch<{ access_token: string; refresh_token?: string; user: User }>("/auth/refresh", { method: "POST" })
+        .then((res) => {
+          setSession(res.access_token, res.user, res.refresh_token);
+          push({ title: `Welcome, ${res.user.full_name}`, description: "Signed in with Google", variant: "success" });
+          if (
+            res.user.onboarding_completed === false &&
+            ["super_admin", "org_admin", "tournament_admin", "operator"].includes(res.user.role_name)
+          ) {
+            navigate("/onboarding", { replace: true });
+          } else {
+            navigate(routeForRole(res.user.role_name), { replace: true });
+          }
+        })
+        .catch((err: any) => {
+          push({ title: "Google Session Error", description: err.message, variant: "error" });
+        })
+        .finally(() => setLoading(false));
+    }
+  }, [searchParams]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,6 +141,28 @@ export function LoginPage() {
             {loading ? "Authenticating..." : "Sign In"}
           </Button>
         </form>
+
+        {googleOAuthEnabled && (
+          <div className="mt-4 space-y-3">
+            <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-theme-muted">
+              <span className="border-t border-[var(--border-color)] flex-1" />
+              <span className="px-3">or</span>
+              <span className="border-t border-[var(--border-color)] flex-1" />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={loading}
+              onClick={() => {
+                window.location.href = "/api/auth/oauth/google/start";
+              }}
+            >
+              Continue with Google
+            </Button>
+          </div>
+        )}
 
         <div className="mt-4 flex items-center justify-between text-xs text-theme-muted">
           <Link to="/forgot-password" className="text-sky-500 hover:underline">

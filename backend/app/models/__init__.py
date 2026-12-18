@@ -4,6 +4,7 @@ from app.models.auth import (
     Permission,
     RolePermission,
     User,
+    UserOAuthAccount,
     UserSession,
     PasswordResetToken,
 )
@@ -87,6 +88,7 @@ __all__ = [
     "Permission",
     "RolePermission",
     "User",
+    "UserOAuthAccount",
     "UserSession",
     "PasswordResetToken",
     "Tournament",
