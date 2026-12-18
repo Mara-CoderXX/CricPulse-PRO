@@ -31,7 +31,7 @@ beforeEach(() => {
   );
 });
 
-describe("Satuu Bidder Pro Customer League OS Frontend", () => {
+describe("CricPulse Customer League OS Frontend", () => {
   it("formats Indian currency correctly", () => {
     expect(formatINR(500000)).toBe("₹5,00,000");
     expect(formatINR(10000000, true)).toBe("₹1.00 Cr");
@@ -55,12 +55,12 @@ describe("Satuu Bidder Pro Customer League OS Frontend", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText(/Sign In to Satuu Bidder Pro/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sign In to CricPulse Pro/i)).toBeInTheDocument();
     expect(screen.getByText("Operator")).toBeInTheDocument();
     expect(screen.getByText("Super Admin")).toBeInTheDocument();
   });
 
-  it("renders LiveHubPage without seller storefront internals", () => {
+  it("renders LiveHubPage with separated Bidding and Match views without seller internals", () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -69,7 +69,8 @@ describe("Satuu Bidder Pro Customer League OS Frontend", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText(/LIVE CRICKET AUCTION/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bidding & Auction Hub/i)).toBeInTheDocument();
+    expect(screen.getByText(/Match View/i)).toBeInTheDocument();
     expect(screen.queryByText(/Buy Commercial License/i)).not.toBeInTheDocument();
   });
 

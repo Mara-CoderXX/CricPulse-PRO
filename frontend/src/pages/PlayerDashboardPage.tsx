@@ -4,6 +4,7 @@ import { Award, Trophy, Upload } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { useToastStore } from "@/stores/useToastStore";
 import { Card, StatusPill } from "@/components/ui/Primitives";
 import { PlayerAvatar } from "@/components/BroadcastCards";
@@ -11,7 +12,9 @@ import type { Player } from "@/types";
 
 export function PlayerDashboardPage() {
   const { user } = useAuthStore();
+  const { hasFeature } = useEntitlementStore();
   const { push } = useToastStore();
+  const biddingEntitled = hasFeature("auction_engine");
 
   const { data: player, refetch } = useQuery({
     queryKey: ["my-player", user?.player_id],
@@ -74,29 +77,31 @@ export function PlayerDashboardPage() {
           )}
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <div className="surface-inset rounded-xl p-4">
-            <div className="text-xs text-theme-muted">Assigned Base Price</div>
-            <div className="mt-1 font-mono text-2xl font-bold text-sky-500">{formatINR(player.base_price)}</div>
-          </div>
-          <div className="surface-inset rounded-xl p-4">
-            <div className="text-xs text-theme-muted">Category</div>
-            <div className="mt-1 font-display text-xl font-bold text-theme-primary">
-              {player.category_name || player.preferred_category || "Standard Pool"}
+        {biddingEntitled && (
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <div className="surface-inset rounded-xl p-4">
+              <div className="text-xs text-theme-muted">Assigned Base Price</div>
+              <div className="mt-1 font-mono text-2xl font-bold text-sky-600 dark:text-sky-400">{formatINR(player.base_price)}</div>
+            </div>
+            <div className="surface-inset rounded-xl p-4">
+              <div className="text-xs text-theme-muted">Category</div>
+              <div className="mt-1 font-display text-xl font-bold text-theme-primary">
+                {player.category_name || player.preferred_category || "Standard Pool"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
+              <div className="text-xs text-amber-700 dark:text-amber-300">Auction Outcome</div>
+              {player.status === "sold" ? (
+                <div className="mt-1 flex items-center gap-2 font-display text-xl font-bold text-amber-700 dark:text-amber-300">
+                  <Trophy className="h-5 w-5" />
+                  {player.sold_team_name} · {formatINR(player.sold_price)}
+                </div>
+              ) : (
+                <div className="mt-1 font-display text-xl font-bold capitalize text-theme-primary">{player.status}</div>
+              )}
             </div>
           </div>
-          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
-            <div className="text-xs text-amber-600 dark:text-amber-300">Auction Outcome</div>
-            {player.status === "sold" ? (
-              <div className="mt-1 flex items-center gap-2 font-display text-xl font-bold text-amber-600 dark:text-amber-300">
-                <Trophy className="h-5 w-5" />
-                {player.sold_team_name} · {formatINR(player.sold_price)}
-              </div>
-            ) : (
-              <div className="mt-1 font-display text-xl font-bold uppercase text-theme-primary">{player.status}</div>
-            )}
-          </div>
-        </div>
+        )}
       </Card>
 
       <Card className="p-6">

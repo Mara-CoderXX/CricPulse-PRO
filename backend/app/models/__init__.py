@@ -17,10 +17,12 @@ from app.models.team import (
     Team,
     TeamMember,
     TeamBidder,
+    TeamBidderPass,
 )
 from app.models.player import (
     Player,
     PlayerRegistration,
+    PlayerRegistrationLink,
 )
 from app.models.auction import (
     AuctionSession,
@@ -29,6 +31,7 @@ from app.models.auction import (
     AuctionResult,
     TeamSquad,
     PurseTransaction,
+    AuctionAuditEvent,
 )
 from app.models.system import (
     Notification,
@@ -43,6 +46,39 @@ from app.models.match import (
     Match,
     MatchInnings,
     BallEvent,
+)
+from app.models.tenant import (
+    Organisation,
+    OrganisationMember,
+    OrganisationSetting,
+    UserPreference,
+    OnboardingProgress,
+)
+from app.models.snapshot import (
+    ConfigurationSnapshot,
+)
+from app.models.operations import (
+    Sponsor,
+    SponsorPlacement,
+    TournamentFinancialEntry,
+)
+from app.models.commercial import (
+    Feature,
+    Edition,
+    EditionFeature,
+    Addon,
+    AddonFeature,
+    OrganisationSubscription,
+    OrganisationAddon,
+    CustomEntitlement,
+    UsageCounter,
+)
+from app.models.seller import (
+    SellerAdmin,
+    SellerSession,
+    SellerAuditLog,
+    GlobalConfig,
+    SalesInquiry,
 )
 
 __all__ = [
@@ -60,14 +96,17 @@ __all__ = [
     "Team",
     "TeamMember",
     "TeamBidder",
+    "TeamBidderPass",
     "Player",
     "PlayerRegistration",
+    "PlayerRegistrationLink",
     "AuctionSession",
     "AuctionQueue",
     "Bid",
     "AuctionResult",
     "TeamSquad",
     "PurseTransaction",
+    "AuctionAuditEvent",
     "Notification",
     "AuditLog",
     "SystemConfig",
@@ -76,4 +115,26 @@ __all__ = [
     "Match",
     "MatchInnings",
     "BallEvent",
+    "Organisation",
+    "OrganisationMember",
+    "OrganisationSetting",
+    "UserPreference",
+    "Feature",
+    "Edition",
+    "EditionFeature",
+    "Addon",
+    "AddonFeature",
+    "OrganisationSubscription",
+    "OrganisationAddon",
+    "CustomEntitlement",
+    "UsageCounter",
+    "SellerAdmin",
+    "SellerSession",
+    "SellerAuditLog",
+    "GlobalConfig",
+    "OnboardingProgress",
+    "ConfigurationSnapshot",
+    "Sponsor",
+    "SponsorPlacement",
+    "TournamentFinancialEntry",
 ]

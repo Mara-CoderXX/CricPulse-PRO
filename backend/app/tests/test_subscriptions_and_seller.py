@@ -16,9 +16,11 @@ def test_customer_subscription_status_activation_and_gate(client):
     assert st_rem.status_code == 200
     assert st_rem.json()["remembered_user"]["username"] == "superadmin"
 
-    # 3. Seller routes do NOT exist on customer server (strictly separated!)
-    assert client.get("/api/seller/licenses", headers=super_headers).status_code == 404
-    assert client.get("/api/seller/payment-config").status_code == 404
+    # 3. Seller routes are strictly isolated from unauthenticated and customer callers
+    client.cookies.clear()
+    assert client.get("/api/seller/overview").status_code == 401
+    assert client.get("/api/seller/overview", headers=super_headers).status_code in (401, 403)
+    assert client.get("/api/seller/customers", headers=super_headers).status_code in (401, 403)
 
 
 def test_broadcast_studio_capabilities_and_customer_resend_config(client):

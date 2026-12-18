@@ -1,12 +1,15 @@
 import asyncio
 from collections import defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
-from fastapi import HTTPException, status
+from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
 from app.models.auction import (
+    AuctionAuditEvent,
     AuctionQueue,
     AuctionResult,
     AuctionSession,
@@ -18,30 +21,42 @@ from app.models.auth import User
 from app.models.player import Player
 from app.models.team import Team, TeamBidder
 from app.models.tournament import AuctionSetting, PlayerCategory, Tournament
-from app.services.utils import compute_bid_increment, create_notification, log_audit
+from app.services.utils import compute_bid_increment, create_notification, log_audit, to_decimal
 from app.services.ws_manager import ws_manager
 
 
-# Per-tournament asyncio locks to serialize state-mutating auction actions safely
+# Per-tournament asyncio locks to serialize single-process/SQLite actions;
+# PostgreSQL deployments additionally acquire row-level FOR UPDATE locks.
 _tournament_locks: Dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 _countdown_tasks: Dict[int, asyncio.Task] = {}
+_intro_tasks: Dict[int, asyncio.Task] = {}
 
 
 def get_tournament_lock(tournament_id: int) -> asyncio.Lock:
     return _tournament_locks[tournament_id]
 
 
-def get_or_create_session(db: Session, tournament_id: int) -> AuctionSession:
+def _is_postgres(db: Session) -> bool:
+    try:
+        bind = db.get_bind()
+        return bool(bind and bind.dialect.name == "postgresql")
+    except Exception:
+        return False
+
+
+def get_or_create_session(db: Session, tournament_id: int, for_update: bool = False) -> AuctionSession:
     t = db.query(Tournament).filter(Tournament.id == tournament_id).first()
     if not t:
         raise HTTPException(status_code=404, detail="Tournament not found")
 
-    session = (
+    q = (
         db.query(AuctionSession)
         .filter(AuctionSession.tournament_id == tournament_id)
         .order_by(AuctionSession.id.desc())
-        .first()
     )
+    if for_update and _is_postgres(db):
+        q = q.with_for_update()
+    session = q.first()
     if not session:
         settings = db.query(AuctionSetting).filter(AuctionSetting.tournament_id == tournament_id).first()
         cd = settings.countdown_seconds if settings else 30
@@ -51,11 +66,49 @@ def get_or_create_session(db: Session, tournament_id: int) -> AuctionSession:
             status="idle",
             countdown_remaining=cd,
             countdown_total=cd,
+            event_seq=0,
         )
         db.add(session)
         db.commit()
         db.refresh(session)
     return session
+
+
+def _record_auction_audit(
+    db: Session,
+    session: AuctionSession,
+    actor: Optional[User],
+    event_type: str,
+    prev_state: Dict[str, Any],
+    new_state: Dict[str, Any],
+    transaction_ref: Optional[str] = None,
+    client_request_id: Optional[str] = None,
+) -> int:
+    session.event_seq = (session.event_seq or 0) + 1
+    db.add(
+        AuctionAuditEvent(
+            tournament_id=session.tournament_id,
+            session_id=session.id,
+            seq=session.event_seq,
+            user_id=actor.id if actor else None,
+            event_type=event_type,
+            previous_state_json=prev_state,
+            new_state_json=new_state,
+            transaction_ref=transaction_ref,
+            client_request_id=client_request_id,
+        )
+    )
+    return session.event_seq
+
+
+def _snapshot_session_fields(session: AuctionSession) -> Dict[str, Any]:
+    return {
+        "status": session.status,
+        "current_player_id": session.current_player_id,
+        "current_bid": str(session.current_bid) if session.current_bid is not None else None,
+        "current_bidder_team_id": session.current_bidder_team_id,
+        "seq": session.event_seq,
+    }
 
 
 def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
@@ -102,18 +155,19 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
                 "remaining_purse": float(bt.remaining_purse),
             }
 
-    current_bid_val = float(session.current_bid) if session.current_bid is not None else None
+    current_bid_dec = to_decimal(session.current_bid) if session.current_bid is not None else None
     tiers = settings.bid_increments_json if settings else []
-    fallback_inc = float(settings.base_bid_increment) if settings else 50000.0
-    if current_bid_val is not None and session.current_bidder_team_id is not None:
-        next_inc = compute_bid_increment(current_bid_val, tiers, fallback_inc)
-        next_bid_amount = current_bid_val + next_inc
+    fallback_inc_dec = to_decimal(settings.base_bid_increment if settings else "50000")
+    if current_bid_dec is not None and session.current_bidder_team_id is not None:
+        next_inc_dec = compute_bid_increment(current_bid_dec, tiers, fallback_inc_dec)
+        next_bid_dec = current_bid_dec + next_inc_dec
     elif current_player_data:
-        next_inc = compute_bid_increment(current_player_data["base_price"], tiers, fallback_inc)
-        next_bid_amount = current_player_data["base_price"]
+        base_dec = to_decimal(current_player_data["base_price"])
+        next_inc_dec = compute_bid_increment(base_dec, tiers, fallback_inc_dec)
+        next_bid_dec = base_dec
     else:
-        next_inc = fallback_inc
-        next_bid_amount = 0.0
+        next_inc_dec = fallback_inc_dec
+        next_bid_dec = Decimal("0.00")
 
     # Recent bids for current player
     recent_bids: List[Dict[str, Any]] = []
@@ -129,8 +183,10 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
             .limit(12)
             .all()
         )
+        team_ids = {b.team_id for b in bids_q}
+        teams_map = {t.id: t for t in db.query(Team).filter(Team.id.in_(team_ids)).all()} if team_ids else {}
         for b in bids_q:
-            t = db.query(Team).filter(Team.id == b.team_id).first()
+            t = teams_map.get(b.team_id)
             recent_bids.append({
                 "id": b.id,
                 "team_id": b.team_id,
@@ -173,9 +229,11 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
         .order_by(AuctionQueue.queue_order.asc())
         .all()
     )
+    q_player_ids = {q.player_id for q in queue_rows}
+    q_players_map = {p.id: p for p in db.query(Player).filter(Player.id.in_(q_player_ids)).all()} if q_player_ids else {}
     queue_data = []
     for q in queue_rows:
-        qp = db.query(Player).filter(Player.id == q.player_id).first()
+        qp = q_players_map.get(q.player_id)
         if qp:
             queue_data.append({
                 "queue_id": q.id,
@@ -222,7 +280,7 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
     sold_count = db.query(Player).filter(Player.tournament_id == tournament_id, Player.status == "sold").count()
     unsold_count = db.query(Player).filter(Player.tournament_id == tournament_id, Player.status == "unsold").count()
     remaining_count = db.query(Player).filter(Player.tournament_id == tournament_id, Player.status.in_(["approved", "queued", "on_auction"])).count()
-    total_spent = sum(t["spent_purse"] for t in teams_data)
+    total_spent = sum((to_decimal(t.spent_purse) for t in teams), Decimal("0.00"))
 
     return {
         "tournament_id": tournament_id,
@@ -230,12 +288,13 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
         "tournament_short_name": tournament.short_name if tournament else "MPL",
         "session_id": session.id,
         "session_name": session.name,
+        "seq": session.event_seq or 0,
         "status": session.status,
         "current_player": current_player_data,
-        "current_bid": current_bid_val,
+        "current_bid": float(current_bid_dec) if current_bid_dec is not None else None,
         "current_bidder_team": current_bidder_team,
-        "next_bid_increment": next_inc,
-        "next_bid_amount": next_bid_amount,
+        "next_bid_increment": float(next_inc_dec),
+        "next_bid_amount": float(next_bid_dec),
         "countdown_remaining": session.countdown_remaining,
         "countdown_total": session.countdown_total,
         "active_overlay": session.active_overlay,
@@ -248,7 +307,7 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
             "sold_count": sold_count,
             "unsold_count": unsold_count,
             "remaining_count": remaining_count,
-            "total_spent": total_spent,
+            "total_spent": float(total_spent),
             "connected_clients": ws_manager.client_count(tournament_id),
         },
         "settings": {
@@ -262,6 +321,16 @@ def build_auction_state(db: Session, tournament_id: int) -> Dict[str, Any]:
     }
 
 
+def sanitize_public_auction_state(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Return approved public projector / OBS display subset without internal queue/admin details."""
+    public = dict(state)
+    public["queue"] = []
+    stats = dict(state.get("stats") or {})
+    stats.pop("connected_clients", None)
+    public["stats"] = stats
+    return public
+
+
 async def _countdown_loop(tournament_id: int) -> None:
     try:
         while True:
@@ -271,12 +340,14 @@ async def _countdown_loop(tournament_id: int) -> None:
             async with lock:
                 db = SessionLocal()
                 try:
-                    session = (
+                    q = (
                         db.query(AuctionSession)
                         .filter(AuctionSession.tournament_id == tournament_id)
                         .order_by(AuctionSession.id.desc())
-                        .first()
                     )
+                    if _is_postgres(db):
+                        q = q.with_for_update()
+                    session = q.first()
                     if not session or session.status != "live" or not session.current_player_id:
                         break
                     if session.countdown_remaining > 0:
@@ -289,11 +360,8 @@ async def _countdown_loop(tournament_id: int) -> None:
                     db.close()
 
             if broadcast_val is not None:
-                await ws_manager.broadcast(
-                    tournament_id,
-                    "countdown.updated",
-                    {"tournament_id": tournament_id, "countdown_remaining": broadcast_val},
-                )
+                payload = {"tournament_id": tournament_id, "countdown_remaining": broadcast_val}
+                await ws_manager.broadcast(tournament_id, "countdown.updated", payload, public_data=payload)
     except asyncio.CancelledError:
         return
 
@@ -306,19 +374,78 @@ def ensure_countdown_running(tournament_id: int) -> None:
         loop = asyncio.get_running_loop()
         _countdown_tasks[tournament_id] = loop.create_task(_countdown_loop(tournament_id))
     except RuntimeError:
-        # Outside an active asyncio loop (e.g. synchronous unit test)
         pass
 
 
+def stop_intro_task(tournament_id: int) -> None:
+    task = _intro_tasks.pop(tournament_id, None)
+    if task and not task.done():
+        task.cancel()
+
+
 def stop_countdown(tournament_id: int) -> None:
+    stop_intro_task(tournament_id)
     task = _countdown_tasks.pop(tournament_id, None)
     if task and not task.done():
         task.cancel()
 
 
+async def _intro_then_live_loop(tournament_id: int, expected_player_id: int, delay_seconds: float = 4.5) -> None:
+    try:
+        await asyncio.sleep(delay_seconds)
+        lock = get_tournament_lock(tournament_id)
+        updated_state: Optional[Dict[str, Any]] = None
+        async with lock:
+            db = SessionLocal()
+            try:
+                q = (
+                    db.query(AuctionSession)
+                    .filter(AuctionSession.tournament_id == tournament_id)
+                    .order_by(AuctionSession.id.desc())
+                )
+                if _is_postgres(db):
+                    q = q.with_for_update()
+                session = q.first()
+                if (
+                    session
+                    and session.status == "live"
+                    and session.current_player_id == expected_player_id
+                    and session.active_overlay == "intro"
+                ):
+                    session.active_overlay = "live"
+                    session.event_seq = (session.event_seq or 0) + 1
+                    db.commit()
+                    updated_state = build_auction_state(db, tournament_id)
+            finally:
+                db.close()
+
+        if updated_state is not None:
+            ensure_countdown_running(tournament_id)
+            await ws_manager.broadcast(
+                tournament_id,
+                "overlay.updated",
+                updated_state,
+                public_data=sanitize_public_auction_state(updated_state),
+            )
+    except asyncio.CancelledError:
+        return
+
+
+def schedule_intro_to_live(tournament_id: int, expected_player_id: int, delay_seconds: float = 4.5) -> None:
+    stop_countdown(tournament_id)
+    try:
+        loop = asyncio.get_running_loop()
+        _intro_tasks[tournament_id] = loop.create_task(
+            _intro_then_live_loop(tournament_id, expected_player_id, delay_seconds=delay_seconds)
+        )
+    except RuntimeError:
+        pass
+
+
 async def start_auction(db: Session, tournament_id: int, actor: User) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
         settings = db.query(AuctionSetting).filter(AuctionSetting.tournament_id == tournament_id).first()
         session.status = "live"
         if not session.started_at:
@@ -326,40 +453,48 @@ async def start_auction(db: Session, tournament_id: int, actor: User) -> Dict[st
         session.countdown_total = settings.countdown_seconds if settings else 30
         if not session.current_player_id:
             _select_next_player_internal(db, session)
+        _record_auction_audit(db, session, actor, "auction.started", prev, _snapshot_session_fields(session))
         log_audit(db, "auction.started", "auction_session", session.id, user_id=actor.id, tournament_id=tournament_id)
         db.commit()
         state = build_auction_state(db, tournament_id)
 
     if state["current_player"]:
-        ensure_countdown_running(tournament_id)
-    await ws_manager.broadcast(tournament_id, "auction.started", state)
+        if state.get("active_overlay") == "intro":
+            schedule_intro_to_live(tournament_id, state["current_player"]["id"])
+        else:
+            ensure_countdown_running(tournament_id)
+    await ws_manager.broadcast(tournament_id, "auction.started", state, public_data=sanitize_public_auction_state(state))
     return state
 
 
 async def pause_auction(db: Session, tournament_id: int, actor: User) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
         session.status = "paused"
         stop_countdown(tournament_id)
+        _record_auction_audit(db, session, actor, "auction.paused", prev, _snapshot_session_fields(session))
         log_audit(db, "auction.paused", "auction_session", session.id, user_id=actor.id, tournament_id=tournament_id)
         db.commit()
         state = build_auction_state(db, tournament_id)
 
-    await ws_manager.broadcast(tournament_id, "auction.paused", state)
+    await ws_manager.broadcast(tournament_id, "auction.paused", state, public_data=sanitize_public_auction_state(state))
     return state
 
 
 async def resume_auction(db: Session, tournament_id: int, actor: User) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
         session.status = "live"
+        _record_auction_audit(db, session, actor, "auction.resumed", prev, _snapshot_session_fields(session))
         log_audit(db, "auction.resumed", "auction_session", session.id, user_id=actor.id, tournament_id=tournament_id)
         db.commit()
         state = build_auction_state(db, tournament_id)
 
     if state["current_player"]:
         ensure_countdown_running(tournament_id)
-    await ws_manager.broadcast(tournament_id, "auction.resumed", state)
+    await ws_manager.broadcast(tournament_id, "auction.resumed", state, public_data=sanitize_public_auction_state(state))
     return state
 
 
@@ -367,7 +502,6 @@ def _select_next_player_internal(db: Session, session: AuctionSession, specific_
     settings = db.query(AuctionSetting).filter(AuctionSetting.tournament_id == session.tournament_id).first()
     cd = settings.countdown_seconds if settings else 30
 
-    # Release any previously active queue item if still 'active' without result
     if session.current_queue_id:
         prev_q = db.query(AuctionQueue).filter(AuctionQueue.id == session.current_queue_id).first()
         if prev_q and prev_q.status == "active":
@@ -413,7 +547,6 @@ def _select_next_player_internal(db: Session, session: AuctionSession, specific_
             .first()
         )
         if not q_item:
-            # Auto-enqueue any approved players not yet queued
             unassigned = (
                 db.query(Player)
                 .filter(Player.tournament_id == session.tournament_id, Player.status == "approved")
@@ -450,7 +583,7 @@ def _select_next_player_internal(db: Session, session: AuctionSession, specific_
     session.current_bidder_user_id = None
     session.countdown_remaining = cd
     session.countdown_total = cd
-    session.active_overlay = "live"
+    session.active_overlay = "intro"
     return player
 
 
@@ -461,17 +594,21 @@ async def select_player_for_auction(
     player_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
         player = _select_next_player_internal(db, session, specific_player_id=player_id)
         if not player:
             session.status = "completed"
             session.ended_at = datetime.now(timezone.utc)
             stop_countdown(tournament_id)
+            _record_auction_audit(db, session, actor, "auction.completed", prev, _snapshot_session_fields(session))
             log_audit(db, "auction.completed", "auction_session", session.id, user_id=actor.id, tournament_id=tournament_id)
             db.commit()
             state = build_auction_state(db, tournament_id)
             event = "auction.completed"
         else:
+            event = "player.next" if player_id is None else "player.selected"
+            _record_auction_audit(db, session, actor, event, prev, _snapshot_session_fields(session))
             log_audit(
                 db,
                 "player.selected",
@@ -483,11 +620,10 @@ async def select_player_for_auction(
             )
             db.commit()
             state = build_auction_state(db, tournament_id)
-            event = "player.next" if player_id is None else "player.selected"
 
     if state["status"] == "live" and state["current_player"]:
-        ensure_countdown_running(tournament_id)
-    await ws_manager.broadcast(tournament_id, event, state)
+        schedule_intro_to_live(tournament_id, state["current_player"]["id"])
+    await ws_manager.broadcast(tournament_id, event, state, public_data=sanitize_public_auction_state(state))
     return state
 
 
@@ -500,9 +636,9 @@ async def place_bid(
     client_request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
 
-        # Idempotency check to prevent duplicate submissions on network retry
         if client_request_id:
             dup_bid = db.query(Bid).filter(
                 Bid.session_id == session.id,
@@ -520,19 +656,20 @@ async def place_bid(
         if not player or player.status != "on_auction":
             raise HTTPException(status_code=400, detail="Current player is not active for bidding")
 
-        # Resolve team & enforce strict RBAC bidder authorization
         role_name = actor.role.name if actor.role else "viewer"
         team: Optional[Team] = None
 
-        if role_name in {"super_admin", "operator"}:
+        if role_name in {"super_admin", "org_admin", "operator", "auction_operator", "auctioneer"}:
             if not requested_team_id:
                 raise HTTPException(status_code=400, detail="Operator must specify team_id when placing a bid")
-            team = db.query(Team).filter(
+            tq = db.query(Team).filter(
                 Team.id == requested_team_id,
                 Team.tournament_id == tournament_id,
-            ).first()
+            )
+            if _is_postgres(db):
+                tq = tq.with_for_update()
+            team = tq.first()
         elif role_name == "team":
-            # Verify bidder authorization or team ownership
             bidder_rec = (
                 db.query(TeamBidder)
                 .join(Team, Team.id == TeamBidder.team_id)
@@ -544,12 +681,18 @@ async def place_bid(
                 .first()
             )
             if bidder_rec:
-                team = db.query(Team).filter(Team.id == bidder_rec.team_id).first()
+                tq = db.query(Team).filter(Team.id == bidder_rec.team_id)
+                if _is_postgres(db):
+                    tq = tq.with_for_update()
+                team = tq.first()
             else:
-                team = db.query(Team).filter(
+                tq = db.query(Team).filter(
                     Team.owner_user_id == actor.id,
                     Team.tournament_id == tournament_id,
-                ).first()
+                )
+                if _is_postgres(db):
+                    tq = tq.with_for_update()
+                team = tq.first()
 
             if not team:
                 raise HTTPException(status_code=403, detail="You are not an active authorised bidder for any team in this tournament")
@@ -561,7 +704,6 @@ async def place_bid(
         if not team or team.status != "approved":
             raise HTTPException(status_code=400, detail="Team is not approved for bidding")
 
-        # Prevent duplicate ownership
         already_owned = db.query(TeamSquad).filter(
             TeamSquad.tournament_id == tournament_id,
             TeamSquad.player_id == player.id,
@@ -578,30 +720,30 @@ async def place_bid(
             raise HTTPException(status_code=400, detail=f"{team.name} has already reached the maximum squad size ({max_squad})")
 
         tiers = settings.bid_increments_json if settings else []
-        fallback_inc = float(settings.base_bid_increment) if settings else 50000.0
-        base_price = float(player.base_price)
+        fallback_inc = to_decimal(settings.base_bid_increment if settings else "50000")
+        base_price = to_decimal(player.base_price)
 
         is_opening = session.current_bid is None or session.current_bidder_team_id is None
         if is_opening:
             min_allowed = base_price
-            bid_amount = float(requested_amount) if requested_amount is not None else min_allowed
+            bid_amount = to_decimal(requested_amount) if requested_amount is not None else min_allowed
             if bid_amount < min_allowed:
                 raise HTTPException(status_code=400, detail=f"Opening bid must be at least base price ₹{int(min_allowed):,}")
         else:
-            curr = float(session.current_bid)
+            curr = to_decimal(session.current_bid)
             inc = compute_bid_increment(curr, tiers, fallback_inc)
             min_allowed = curr + inc
-            bid_amount = float(requested_amount) if requested_amount is not None else min_allowed
+            bid_amount = to_decimal(requested_amount) if requested_amount is not None else min_allowed
             if bid_amount < min_allowed:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Bid ₹{int(bid_amount):,} is below minimum required bid ₹{int(min_allowed):,}",
                 )
 
-        if float(team.remaining_purse) < bid_amount:
+        if to_decimal(team.remaining_purse) < bid_amount:
             raise HTTPException(
                 status_code=400,
-                detail=f"Insufficient purse! {team.name} has ₹{int(team.remaining_purse):,} remaining.",
+                detail=f"Insufficient purse! {team.name} has ₹{int(to_decimal(team.remaining_purse)):,} remaining.",
             )
 
         bid = Bid(
@@ -618,9 +760,20 @@ async def place_bid(
         session.current_bid = bid_amount
         session.current_bidder_team_id = team.id
         session.current_bidder_user_id = actor.id
+        if session.active_overlay == "intro":
+            session.active_overlay = "live"
         if not settings or settings.reset_countdown_on_bid:
             session.countdown_remaining = session.countdown_total
 
+        _record_auction_audit(
+            db,
+            session,
+            actor,
+            "bid.placed",
+            prev,
+            _snapshot_session_fields(session),
+            client_request_id=client_request_id,
+        )
         log_audit(
             db,
             "bid.placed",
@@ -628,31 +781,42 @@ async def place_bid(
             player.id,
             user_id=actor.id,
             tournament_id=tournament_id,
-            details={"team_id": team.id, "amount": bid_amount},
+            details={"team_id": team.id, "amount": str(bid_amount)},
         )
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if client_request_id:
+                return build_auction_state(db, tournament_id)
+            raise
         state = build_auction_state(db, tournament_id)
 
     ensure_countdown_running(tournament_id)
-    await ws_manager.broadcast(tournament_id, "bid.placed", state)
+    await ws_manager.broadcast(tournament_id, "bid.placed", state, public_data=sanitize_public_auction_state(state))
     return state
 
 
 async def mark_player_sold(db: Session, tournament_id: int, actor: User) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
         if not session.current_player_id:
             raise HTTPException(status_code=400, detail="No active player on auction block")
         if not session.current_bidder_team_id or session.current_bid is None:
             raise HTTPException(status_code=400, detail="Cannot mark SOLD without an active winning bid")
 
         player = db.query(Player).filter(Player.id == session.current_player_id).first()
-        team = db.query(Team).filter(Team.id == session.current_bidder_team_id).first()
+        tq = db.query(Team).filter(Team.id == session.current_bidder_team_id)
+        if _is_postgres(db):
+            tq = tq.with_for_update()
+        team = tq.first()
         if not player or not team:
             raise HTTPException(status_code=404, detail="Player or winning team not found")
 
-        final_price = float(session.current_bid)
-        if float(team.remaining_purse) < final_price:
+        final_price = to_decimal(session.current_bid)
+        rem_purse = to_decimal(team.remaining_purse)
+        if rem_purse < final_price:
             raise HTTPException(status_code=400, detail="Winning team no longer has sufficient remaining purse")
 
         existing_squad = db.query(TeamSquad).filter(
@@ -662,14 +826,13 @@ async def mark_player_sold(db: Session, tournament_id: int, actor: User) -> Dict
         if existing_squad:
             raise HTTPException(status_code=409, detail="Player already exists in a team squad")
 
-        # Atomic DB update
         result = AuctionResult(
             session_id=session.id,
             tournament_id=tournament_id,
             player_id=player.id,
             winning_team_id=team.id,
             final_price=final_price,
-            base_price=player.base_price,
+            base_price=to_decimal(player.base_price),
             status="sold",
             confirmed_by=actor.id,
         )
@@ -686,26 +849,26 @@ async def mark_player_sold(db: Session, tournament_id: int, actor: User) -> Dict
             )
         )
 
-        bal_before = float(team.remaining_purse)
+        bal_before = rem_purse
         bal_after = bal_before - final_price
-        team.spent_purse = float(team.spent_purse) + final_price
+        team.spent_purse = to_decimal(team.spent_purse) + final_price
         team.remaining_purse = bal_after
         team.players_count += 1
 
-        db.add(
-            PurseTransaction(
-                tournament_id=tournament_id,
-                team_id=team.id,
-                player_id=player.id,
-                auction_result_id=result.id,
-                transaction_type="player_purchase",
-                amount=final_price,
-                balance_before=bal_before,
-                balance_after=bal_after,
-                description=f"Purchased {player.full_name} ({player.player_code}) for ₹{int(final_price):,}",
-                created_by=actor.id,
-            )
+        tx = PurseTransaction(
+            tournament_id=tournament_id,
+            team_id=team.id,
+            player_id=player.id,
+            auction_result_id=result.id,
+            transaction_type="player_purchase",
+            amount=final_price,
+            balance_before=bal_before,
+            balance_after=bal_after,
+            description=f"Purchased {player.full_name} ({player.player_code}) for ₹{int(final_price):,}",
+            created_by=actor.id,
         )
+        db.add(tx)
+        db.flush()
 
         player.status = "sold"
         player.sold_price = final_price
@@ -746,6 +909,15 @@ async def mark_player_sold(db: Session, tournament_id: int, actor: User) -> Dict
                 link="/player",
             )
 
+        _record_auction_audit(
+            db,
+            session,
+            actor,
+            "player.sold",
+            prev,
+            _snapshot_session_fields(session),
+            transaction_ref=f"purse_tx:{tx.id}",
+        )
         log_audit(
             db,
             "player.sold",
@@ -753,19 +925,26 @@ async def mark_player_sold(db: Session, tournament_id: int, actor: User) -> Dict
             result.id,
             user_id=actor.id,
             tournament_id=tournament_id,
-            details={"player_id": player.id, "team_id": team.id, "price": final_price},
+            details={"player_id": player.id, "team_id": team.id, "price": str(final_price)},
         )
         db.commit()
         state = build_auction_state(db, tournament_id)
 
-    await ws_manager.broadcast(tournament_id, "player.sold", state)
-    await ws_manager.broadcast(tournament_id, "team.purse.updated", {"teams": state["teams"]})
+    pub_state = sanitize_public_auction_state(state)
+    await ws_manager.broadcast(tournament_id, "player.sold", state, public_data=pub_state)
+    await ws_manager.broadcast(
+        tournament_id,
+        "team.purse.updated",
+        {"teams": state["teams"], "seq": state["seq"]},
+        public_data={"teams": state["teams"], "seq": state["seq"]},
+    )
     return state
 
 
 async def mark_player_unsold(db: Session, tournament_id: int, actor: User) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
         if not session.current_player_id:
             raise HTTPException(status_code=400, detail="No active player on auction block")
 
@@ -778,8 +957,8 @@ async def mark_player_unsold(db: Session, tournament_id: int, actor: User) -> Di
             tournament_id=tournament_id,
             player_id=player.id,
             winning_team_id=None,
-            final_price=0,
-            base_price=player.base_price,
+            final_price=Decimal("0.00"),
+            base_price=to_decimal(player.base_price),
             status="unsold",
             confirmed_by=actor.id,
         )
@@ -804,6 +983,15 @@ async def mark_player_unsold(db: Session, tournament_id: int, actor: User) -> Di
         session.active_overlay = "unsold"
         stop_countdown(tournament_id)
 
+        _record_auction_audit(
+            db,
+            session,
+            actor,
+            "player.unsold",
+            prev,
+            _snapshot_session_fields(session),
+            transaction_ref=f"result:{result.id}",
+        )
         log_audit(
             db,
             "player.unsold",
@@ -816,15 +1004,15 @@ async def mark_player_unsold(db: Session, tournament_id: int, actor: User) -> Di
         db.commit()
         state = build_auction_state(db, tournament_id)
 
-    await ws_manager.broadcast(tournament_id, "player.unsold", state)
+    await ws_manager.broadcast(tournament_id, "player.unsold", state, public_data=sanitize_public_auction_state(state))
     return state
 
 
 async def undo_last_action(db: Session, tournament_id: int, actor: User) -> Dict[str, Any]:
     async with get_tournament_lock(tournament_id):
-        session = get_or_create_session(db, tournament_id)
+        session = get_or_create_session(db, tournament_id, for_update=True)
+        prev = _snapshot_session_fields(session)
 
-        # Case 1: Undo latest bid on the active player
         if session.current_player_id:
             latest_bid = (
                 db.query(Bid)
@@ -861,12 +1049,12 @@ async def undo_last_action(db: Session, tournament_id: int, actor: User) -> Dict
                 session.current_bidder_user_id = None
 
             session.countdown_remaining = session.countdown_total
+            _record_auction_audit(db, session, actor, "bid.undone", prev, _snapshot_session_fields(session), transaction_ref=f"bid:{latest_bid.id}")
             log_audit(db, "bid.undone", "bid", latest_bid.id, user_id=actor.id, tournament_id=tournament_id)
             db.commit()
             state = build_auction_state(db, tournament_id)
             event = "bid.updated"
 
-        # Case 2: Undo the last confirmed SOLD/UNSOLD result
         else:
             last_res = (
                 db.query(AuctionResult)
@@ -878,32 +1066,37 @@ async def undo_last_action(db: Session, tournament_id: int, actor: User) -> Dict
                 raise HTTPException(status_code=400, detail="No recent auction action available to undo")
 
             player = db.query(Player).filter(Player.id == last_res.player_id).first()
+            tx_ref = f"result:{last_res.id}"
             if last_res.status == "sold" and last_res.winning_team_id:
-                team = db.query(Team).filter(Team.id == last_res.winning_team_id).first()
+                tq = db.query(Team).filter(Team.id == last_res.winning_team_id)
+                if _is_postgres(db):
+                    tq = tq.with_for_update()
+                team = tq.first()
                 squad_entry = db.query(TeamSquad).filter(TeamSquad.auction_result_id == last_res.id).first()
                 if squad_entry:
                     db.delete(squad_entry)
                 if team:
-                    refund = float(last_res.final_price)
-                    bal_before = float(team.remaining_purse)
+                    refund = to_decimal(last_res.final_price)
+                    bal_before = to_decimal(team.remaining_purse)
                     bal_after = bal_before + refund
-                    team.spent_purse = max(0.0, float(team.spent_purse) - refund)
+                    team.spent_purse = max(Decimal("0.00"), to_decimal(team.spent_purse) - refund)
                     team.remaining_purse = bal_after
                     team.players_count = max(0, team.players_count - 1)
-                    db.add(
-                        PurseTransaction(
-                            tournament_id=tournament_id,
-                            team_id=team.id,
-                            player_id=last_res.player_id,
-                            auction_result_id=last_res.id,
-                            transaction_type="undo_refund",
-                            amount=refund,
-                            balance_before=bal_before,
-                            balance_after=bal_after,
-                            description=f"Undo refund for {player.full_name if player else 'player'}",
-                            created_by=actor.id,
-                        )
+                    tx = PurseTransaction(
+                        tournament_id=tournament_id,
+                        team_id=team.id,
+                        player_id=last_res.player_id,
+                        auction_result_id=last_res.id,
+                        transaction_type="undo_refund",
+                        amount=refund,
+                        balance_before=bal_before,
+                        balance_after=bal_after,
+                        description=f"Undo refund for {player.full_name if player else 'player'}",
+                        created_by=actor.id,
                     )
+                    db.add(tx)
+                    db.flush()
+                    tx_ref = f"purse_tx:{tx.id}"
 
             last_res.is_undone = True
             last_res.undone_at = datetime.now(timezone.utc)
@@ -922,7 +1115,6 @@ async def undo_last_action(db: Session, tournament_id: int, actor: User) -> Dict
                     q_item.status = "active"
                     session.current_queue_id = q_item.id
 
-                # Restore highest non-undone bid if any existed
                 last_bid = (
                     db.query(Bid)
                     .filter(
@@ -941,6 +1133,7 @@ async def undo_last_action(db: Session, tournament_id: int, actor: User) -> Dict
                 session.active_overlay = "live"
 
             session.last_result_id = None
+            _record_auction_audit(db, session, actor, "result.undone", prev, _snapshot_session_fields(session), transaction_ref=tx_ref)
             log_audit(db, "result.undone", "auction_result", last_res.id, user_id=actor.id, tournament_id=tournament_id)
             db.commit()
             state = build_auction_state(db, tournament_id)
@@ -948,6 +1141,12 @@ async def undo_last_action(db: Session, tournament_id: int, actor: User) -> Dict
 
     if state["status"] == "live" and state["current_player"]:
         ensure_countdown_running(tournament_id)
-    await ws_manager.broadcast(tournament_id, event, state)
-    await ws_manager.broadcast(tournament_id, "team.purse.updated", {"teams": state["teams"]})
+    pub_state = sanitize_public_auction_state(state)
+    await ws_manager.broadcast(tournament_id, event, state, public_data=pub_state)
+    await ws_manager.broadcast(
+        tournament_id,
+        "team.purse.updated",
+        {"teams": state["teams"], "seq": state["seq"]},
+        public_data={"teams": state["teams"], "seq": state["seq"]},
+    )
     return state

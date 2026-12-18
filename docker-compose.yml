@@ -3,13 +3,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: cricpulse_auction
-      POSTGRES_USER: cricpulse
-      POSTGRES_PASSWORD: cricpulse_secret
+      POSTGRES_DB: ${POSTGRES_DB:-cricpulse_auction}
+      POSTGRES_USER: ${POSTGRES_USER:-cricpulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cricpulse -d cricpulse_auction"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cricpulse} -d ${POSTGRES_DB:-cricpulse_auction}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -23,9 +23,9 @@ services:
         condition: service_healthy
     environment:
       ENVIRONMENT: production
-      DATABASE_URL: postgresql+psycopg2://cricpulse:cricpulse_secret@postgres:5432/cricpulse_auction
-      SECRET_KEY: ${SECRET_KEY:-cricpulse-prod-change-me-please}
-      AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-true}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-cricpulse}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-cricpulse_auction}
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY (>=32 chars) in .env}
+      AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-false}
     volumes:
       - uploads_data:/app/uploads
       - backups_data:/app/backups

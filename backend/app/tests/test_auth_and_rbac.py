@@ -75,3 +75,59 @@ def test_password_reset_flow(client):
         json={"identifier": "viewer@cricpulse.local", "password": "NewViewer@2026"},
     )
     assert new_login.status_code == 200
+
+
+def test_profile_update_and_change_password_all_roles(client):
+    accounts = [
+        ("bidder_rs", "Cricket@2026", "team"),
+        ("player1", "Cricket@2026", "player"),
+        ("viewer", "NewViewer@2026", "viewer"),
+        ("operator", "Cricket@2026", "operator"),
+    ]
+    for username, pw, expected_role in accounts:
+        headers = login_as(client, username, pw)
+        upd = client.patch(
+            "/api/auth/me",
+            headers=headers,
+            json={
+                "full_name": f"Updated {expected_role.title()}",
+                "phone": "+91 9876543210",
+                "locale": "hi-IN",
+                "timezone": "Asia/Kolkata",
+            },
+        )
+        assert upd.status_code == 200, upd.text
+        data = upd.json()
+        assert data["full_name"] == f"Updated {expected_role.title()}"
+        assert data["phone"] == "+91 9876543210"
+        assert data["locale"] == "hi-IN"
+        assert data["role_name"] == expected_role
+
+    # Team bidder user changes password securely (and rejects wrong current password)
+    team_headers = login_as(client, "bidder_rs", "Cricket@2026")
+    bad_pw = client.post(
+        "/api/auth/change-password",
+        headers=team_headers,
+        json={"current_password": "wrong-password", "new_password": "NewTeamPass@2026"},
+    )
+    assert bad_pw.status_code == 400
+
+    ok_pw = client.post(
+        "/api/auth/change-password",
+        headers=team_headers,
+        json={"current_password": "Cricket@2026", "new_password": "NewTeamPass@2026"},
+    )
+    assert ok_pw.status_code == 200
+
+    # Login succeeds with new password and fails with old password
+    old_login = client.post(
+        "/api/auth/login",
+        json={"identifier": "bidder_rs", "password": "Cricket@2026"},
+    )
+    assert old_login.status_code == 401
+
+    good_login = client.post(
+        "/api/auth/login",
+        json={"identifier": "bidder_rs", "password": "NewTeamPass@2026"},
+    )
+    assert good_login.status_code == 200

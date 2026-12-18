@@ -14,7 +14,12 @@ frontend/node_modules/
 frontend/dist/
 seller_platform/frontend/node_modules/
 seller_platform/frontend/dist/
+*.tsbuildinfo
 
-# Environment & OS
+# Environment, Archives & OS
 .env
+.env.*
+!.env.example
+*.zip
+*.log
 .DS_Store

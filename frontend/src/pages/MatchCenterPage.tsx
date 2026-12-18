@@ -12,7 +12,7 @@ import {
   Shield,
   Trophy,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getAuthToken } from "@/lib/api";
 import { getWsUrl } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useToastStore } from "@/stores/useToastStore";
@@ -24,7 +24,7 @@ export function MatchCenterPage() {
   const { push } = useToastStore();
   const canOperate = hasRole("super_admin", "operator");
 
-  const [tab, setTab] = useState<"scorer" | "fixtures" | "points">("scorer");
+  const [tab, setTab] = useState<"scorer" | "fixtures" | "squads" | "points">("scorer");
   const [tournamentId, setTournamentId] = useState(1);
   const [selectedMatchId, setSelectedMatchId] = useState<number | null>(null);
 
@@ -63,8 +63,8 @@ export function MatchCenterPage() {
   });
 
   const { data: teams = [] } = useQuery({
-    queryKey: ["teams-approved", tournamentId],
-    queryFn: () => apiFetch<Team[]>(`/teams?tournament_id=${tournamentId}&status_filter=approved`),
+    queryKey: ["match-squads", tournamentId],
+    queryFn: () => apiFetch<any[]>(`/matches/tournament/${tournamentId}/squads`),
   });
 
   const { data: matches = [], refetch: refetchMatches } = useQuery({
@@ -88,7 +88,11 @@ export function MatchCenterPage() {
   // Live WebSocket sync for active match
   useEffect(() => {
     if (!activeMatchId) return;
-    const ws = new WebSocket(getWsUrl(`/ws/match/${activeMatchId}`));
+    const token = getAuthToken();
+    const wsPath = token
+      ? `/ws/match/${activeMatchId}?token=${encodeURIComponent(token)}`
+      : `/ws/public/match/${activeMatchId}`;
+    const ws = new WebSocket(getWsUrl(wsPath));
     ws.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
@@ -227,22 +231,22 @@ export function MatchCenterPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-3xl font-bold uppercase tracking-wider text-theme-primary">
-            <Activity className="h-7 w-7 text-emerald-500" /> Match Management &amp; Live Commentary
+          <h1 className="flex items-center gap-2 font-display text-2xl sm:text-3xl font-bold text-theme-primary">
+            <Activity className="h-6 w-6 text-emerald-500 shrink-0" /> Match Management &amp; Live Commentary
           </h1>
-          <p className="text-xs text-theme-muted">
-            Schedule fixtures from auction squads, score ball-by-ball with live commentary, and auto-calculate Points Table &amp; NRR
+          <p className="text-sm text-theme-muted mt-1">
+            Schedule fixtures, manage playing squads, score ball-by-ball commentary, and track Points Table &amp; NRR
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Select className="w-56" value={tournamentId} onChange={(e) => setTournamentId(Number(e.target.value))}>
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+          <Select className="w-full sm:w-56" value={tournamentId} onChange={(e) => setTournamentId(Number(e.target.value))}>
             {tournaments.map((t) => (
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}
           </Select>
           {matches.length > 0 && (
-            <Select className="w-64" value={activeMatchId ?? ""} onChange={(e) => setSelectedMatchId(Number(e.target.value))}>
+            <Select className="w-full sm:w-64" value={activeMatchId ?? ""} onChange={(e) => setSelectedMatchId(Number(e.target.value))}>
               {matches.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.match_title} ({m.status})
@@ -258,14 +262,15 @@ export function MatchCenterPage() {
         {[
           { id: "scorer", label: "Live Scorer & Commentary" },
           { id: "fixtures", label: `Fixtures (${matches.length})` },
+          { id: "squads", label: `Squads (${teams.length})` },
           { id: "points", label: "Points Table & NRR" },
         ].map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id as any)}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
               tab === t.id
-                ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/40"
+                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
                 : "text-theme-secondary hover:bg-sky-500/10"
             }`}
           >
@@ -642,7 +647,36 @@ export function MatchCenterPage() {
         </div>
       )}
 
-      {/* TAB 3: POINTS TABLE & NRR */}
+      {/* TAB 3: CLEAN MATCH SQUADS (Zero auction pricing or purse exposure) */}
+      {tab === "squads" && (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {teams.map((tm: any) => (
+            <Card key={tm.id} className="p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-color)] pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Shield className="h-4 w-4 shrink-0" style={{ color: tm.primary_color || "#0ea5e9" }} />
+                  <div className="font-display text-lg font-bold text-theme-primary">{tm.name}</div>
+                </div>
+                <span className="text-xs font-medium text-theme-muted">{(tm.roster || []).length} players</span>
+              </div>
+              <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                {(tm.roster || []).length === 0 ? (
+                  <p className="text-xs text-theme-muted py-2">No players assigned to playing squad yet.</p>
+                ) : (
+                  tm.roster.map((p: any) => (
+                    <div key={p.id} className="surface-inset rounded-lg px-3 py-2 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-theme-primary">{p.full_name}</span>
+                      <span className="text-theme-muted capitalize">{p.primary_role}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* TAB 4: POINTS TABLE & NRR */}
       {tab === "points" && (
         <Card className="overflow-x-auto p-6">
           <h2 className="mb-4 flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">

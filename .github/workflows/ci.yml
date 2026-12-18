@@ -1,0 +1,74 @@
+name: CricPulse CI
+
+on:
+  push:
+    branches: [main, staging, dev]
+  pull_request:
+    branches: [main, staging, dev]
+
+jobs:
+  backend:
+    name: Backend Tests & PostgreSQL Migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cricpulse_ci
+          POSTGRES_USER: cricpulse
+          POSTGRES_PASSWORD: cricpulse_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+      - name: Verify Alembic migrations against PostgreSQL 16
+        working-directory: backend
+        env:
+          ENVIRONMENT: production
+          DATABASE_URL: postgresql+psycopg2://cricpulse:cricpulse_ci_password@localhost:5432/cricpulse_ci
+          SECRET_KEY: ci-only-random-secret-key-at-least-thirty-two-chars-long
+          AUTO_SEED_DEMO: "false"
+          RUN_CREATE_ALL: "false"
+        run: alembic upgrade head
+      - name: Run main backend test suite
+        working-directory: backend
+        run: pytest -v
+      - name: Run seller storefront backend tests
+        working-directory: seller_platform/backend
+        run: pytest -v
+
+  frontend:
+    name: Frontend Tests & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install & test customer frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Build seller storefront frontend
+        working-directory: seller_platform/frontend
+        run: |
+          npm ci
+          npm run build

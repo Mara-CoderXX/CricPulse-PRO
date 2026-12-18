@@ -21,6 +21,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { useToastStore } from "@/stores/useToastStore";
 import { Button, Card, Input, Select, StatusPill } from "@/components/ui/Primitives";
 import { PlayerAvatar, TeamCrest } from "@/components/BroadcastCards";
@@ -31,7 +32,9 @@ type AdminTab = "overview" | "teams" | "players" | "settings" | "queue" | "repor
 
 export function AdminDashboardPage() {
   const { user } = useAuthStore();
+  const { hasFeature } = useEntitlementStore();
   const { push } = useToastStore();
+  const biddingEntitled = hasFeature("auction_engine");
   const [tab, setTab] = useState<AdminTab>("overview");
   const [selectedTournamentId, setSelectedTournamentId] = useState<number>(1);
   const [playerSearch, setPlayerSearch] = useState("");
@@ -285,7 +288,7 @@ export function AdminDashboardPage() {
     { id: "teams", label: `Teams (${teams.length})` },
     { id: "players", label: `Players (${players.length})` },
     { id: "settings", label: "Tournament & Rules" },
-    { id: "queue", label: "Queue & Users" },
+    { id: "queue", label: biddingEntitled ? "Queue & Users" : "Staff & Users" },
     { id: "reports", label: "Reports & Audit" },
     { id: "system", label: "LAN & Backups" },
     { id: "billing", label: "Subscription", superOnly: true },
@@ -321,7 +324,7 @@ export function AdminDashboardPage() {
                 : "No Active Subscription"}
             </button>
           )}
-          <Select className="w-60" value={tId} onChange={(e) => setSelectedTournamentId(Number(e.target.value))}>
+          <Select className="w-full sm:w-60" value={tId} onChange={(e) => setSelectedTournamentId(Number(e.target.value))}>
             {tournaments.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -377,24 +380,26 @@ export function AdminDashboardPage() {
             ))}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-4">
-            <Card className="p-4">
-              <div className="text-xs text-theme-muted">Sold Players</div>
-              <div className="mt-1 font-mono text-3xl font-bold text-amber-500">{summary?.sold_players ?? 0}</div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-theme-muted">Unsold Players</div>
-              <div className="mt-1 font-mono text-3xl font-bold text-rose-500">{summary?.unsold_players ?? 0}</div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-theme-muted">Remaining in Pool</div>
-              <div className="mt-1 font-mono text-3xl font-bold text-sky-500">{summary?.remaining_players ?? 0}</div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-theme-muted">Auction Status</div>
-              <div className="mt-2"><StatusPill status={summary?.auction_status || "idle"} /></div>
-            </Card>
-          </div>
+          {biddingEntitled && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Card className="p-4">
+                <div className="text-xs text-theme-muted">Sold Players</div>
+                <div className="mt-1 font-mono text-3xl font-bold text-amber-500">{summary?.sold_players ?? 0}</div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-theme-muted">Unsold Players</div>
+                <div className="mt-1 font-mono text-3xl font-bold text-rose-500">{summary?.unsold_players ?? 0}</div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-theme-muted">Remaining in Pool</div>
+                <div className="mt-1 font-mono text-3xl font-bold text-sky-500">{summary?.remaining_players ?? 0}</div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-theme-muted">Auction Status</div>
+                <div className="mt-2"><StatusPill status={summary?.auction_status || "idle"} /></div>
+              </Card>
+            </div>
+          )}
         </div>
       )}
 
@@ -836,7 +841,7 @@ export function AdminDashboardPage() {
                     onChange={(e) => setIntegForm({ ...integForm, resend_api_key: e.target.value })}
                   />
                   <Input
-                    placeholder={`From Email (${integrations?.email_from || "Satuu Bidder Pro <onboarding@resend.dev>"})`}
+                    placeholder={`From Email (${integrations?.email_from || "CricPulse <onboarding@resend.dev>"})`}
                     value={integForm.email_from}
                     onChange={(e) => setIntegForm({ ...integForm, email_from: e.target.value })}
                   />

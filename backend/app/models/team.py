@@ -88,3 +88,25 @@ class TeamBidder(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     team = relationship("Team", back_populates="bidders")
+
+
+class TeamBidderPass(Base):
+    __tablename__ = "team_bidder_passes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)
+    tournament_id = Column(Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), nullable=False, index=True)
+    team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True)
+    pass_code = Column(String(60), unique=True, nullable=False, index=True)
+    bidder_number = Column(Integer, nullable=False, default=1)
+    authorised_bidder_name = Column(String(150), nullable=False)
+    authorised_email = Column(String(255), nullable=False)
+    authorised_phone = Column(String(30), nullable=True)
+    activation_token_hash = Column(String(128), nullable=False)
+    status = Column(String(30), nullable=False, default="issued", index=True)  # issued, activated, revoked
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    activated_at = Column(DateTime(timezone=True), nullable=True)
+    activated_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

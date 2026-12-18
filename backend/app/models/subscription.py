@@ -34,6 +34,7 @@ class SubscriptionLicense(Base):
     __tablename__ = "subscription_licenses"
 
     id = Column(Integer, primary_key=True, index=True)
+    organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="SET NULL"), nullable=True, index=True)
     license_key = Column(String(64), unique=True, nullable=False, index=True)
     plan_id = Column(Integer, ForeignKey("subscription_plans.id"), nullable=False, index=True)
     buyer_name = Column(String(150), nullable=False)

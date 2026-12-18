@@ -29,12 +29,28 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class RefreshTokenRequest(BaseModel):
+    refresh_token: Optional[str] = None
+
+
 class PasswordResetRequest(BaseModel):
     email: LocalEmail
 
 
 class PasswordResetConfirm(BaseModel):
     token: str
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class ProfileUpdate(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=150)
+    phone: Optional[str] = Field(None, max_length=30)
+    locale: Optional[str] = Field(None, min_length=2, max_length=20)
+    timezone: Optional[str] = Field(None, min_length=2, max_length=60)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
@@ -52,6 +68,13 @@ class UserOut(BaseModel):
     team_id: Optional[int] = None
     team_name: Optional[str] = None
     player_id: Optional[int] = None
+    organisation_id: Optional[int] = None
+    organisation_name: Optional[str] = None
+    organisation_status: Optional[str] = None
+    interface_mode: str = "simple"
+    onboarding_completed: bool = True
+    locale: str = "en-IN"
+    timezone: str = "Asia/Kolkata"
     created_at: datetime
 
 
@@ -146,7 +169,7 @@ class TeamUpdateRequest(BaseModel):
 
 
 class ApprovalDecision(BaseModel):
-    decision: str = Field(..., pattern="^(approved|rejected)$")
+    decision: str = Field(..., pattern="^(approved|rejected|under_review|correction_requested|withdrawn|draft|registered|suspended)$")
     reason: Optional[str] = None
     base_price: Optional[float] = None
     category_id: Optional[int] = None

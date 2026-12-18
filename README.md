@@ -1,130 +1,54 @@
-# Satuu Bidder Pro — IPL-Inspired Cricket Auction & Live Broadcast System
+# CricPulse Pro — Cricket Tournament Operating System
 
-A production-ready, full-stack **Cricket Auction Management & Live Broadcast Platform** for city-level and district-level cricket tournaments, built with **FastAPI**, **SQLAlchemy**, **Alembic**, **WebSockets**, **React**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, **TanStack Query**, and **Zustand**.
+**CricPulse Pro** is a modular, multi-tenant cricket tournament management SaaS platform supporting local village clubs through commercial leagues and national cricket organisations — running cleanly in single-command offline LAN mode or multi-worker PostgreSQL production deployments.
 
----
+## Core Architecture
+- **Backend:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic migrations, PostgreSQL / SQLite WAL, optional Redis rate limiting, WebSockets, optional FFmpeg broadcast relay.
+- **Frontend:** React 18, TypeScript, Tailwind CSS, Zustand, TanStack Query, Framer Motion, Vitest.
+- **Commercial Structure:** Four configurable database editions (`Starter`, `League`, `Professional`, `Enterprise`), 19 feature modules with prerequisite dependency checks, standalone add-ons, grandfathered contract limits, custom entitlements, and usage counters.
+- **Isolated Seller Control Centre (`/seller`):** Separate `SellerAdmin` accounts, RFC 6238 TOTP MFA + recovery codes, isolated `aud="seller"` JWTs rejecting customer tokens (`401`/`403`), full customer/edition/feature/add-on/limit/global-config/snapshot/audit controls.
+- **Customer Experience:**
+  - Guided 8-step setup wizard (`/onboarding`) with autosave and resume.
+  - Three interface modes (`simple`, `advanced`, `professional`) decoupled cleanly from entitlements & RBAC permissions.
+  - Hierarchical settings (`/settings`): Basic Settings, entitlement-gated Advanced Settings, password-unlocked Customer Factory Settings, and Customer Configuration Snapshots (distinct from Database Backups).
+  - Live Auction Engine with atomic DB locking, `Decimal` precision, idempotent bids, monotonic sequence numbers, keyboard shortcuts, and explicit Sold/Unsold confirmation guards.
+  - Live Match Scoring, Public Tournament Portal (`/tournament/:id`), `BallEvent`-derived Player Analytics (`/analytics`), Sponsorship & Finance (`/operations`), and OBS Overlays.
 
-## Key Capabilities
-
-- **10-Role RBAC Security** enforced on the backend (`super_admin`, `tournament_admin`, `auctioneer`, `auction_operator`, `team_owner`, `team_bidder`, `player`, `registration_manager`, `broadcast_operator`, `viewer`).
-- **Real-Time Authoritative Auction Engine**:
-  - Per-tournament concurrency locking + atomic DB transactions + idempotent bid keys (`client_request_id`).
-  - Automatic tiered bid increments, countdown timer sync, purse validation (`Remaining Purse = Initial Purse - Total Spent`), squad caps, and duplicate ownership constraints.
-  - Full **UNDO** support (reverses active bids or safely refunds/reverts confirmed `SOLD`/`UNSOLD` transactions via immutable `purse_transactions` ledger).
-  - Full state recovery (`state.sync`) on browser refresh or WebSocket reconnect.
-- **Registration Portals & QR Codes**: Self-service Team & Player registration portals with unique registration codes, locally generated verification QR codes, Admin/Registrar approval workflows, and CSV bulk import/export.
-- **Public Projector Display (`/display/1`)**: Full-screen zero-control stadium display with live countdown, recent bid activity, and animated SOLD/UNSOLD celebrations.
-- **6 Transparent OBS Studio Overlays**: 16:9 transparent WebSocket browser sources (`/overlay/1/intro`, `live`, `sold`, `unsold`, `team`, `summary`).
-- **Offline LAN Ready**: Locally bundled fonts (`@fontsource`), local file uploads, SQLite WAL mode (plus PostgreSQL production support via Docker Compose), and automated DB backup/restore tools.
-
----
-
-## Project Structure
-
-```text
-├── backend/
-│   ├── alembic/                  # Database migrations
-│   ├── app/
-│   │   ├── api/routes/           # REST & WebSocket routers (auth, tournaments, teams, players, auction, reports, system)
-│   │   ├── core/                 # Config, DB engine (SQLite WAL / PostgreSQL), JWT & bcrypt security
-│   │   ├── models/               # Normalized 22-table SQLAlchemy schema
-│   │   ├── schemas/              # Pydantic v2 request/response schemas
-│   │   ├── services/             # Auction engine, WebSocket manager, seed data, QR & audit helpers
-│   │   └── tests/                # Pytest integration, RBAC, concurrency & WebSocket test suite
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── components/           # Broadcast UI primitives, avatars, crests, countdown ring, layout
-│   │   ├── pages/                # LiveHub, Admin HQ, Auction Operator, Team Portal, Player Portal, Public Display, OBS Overlays
-│   │   ├── stores/               # Zustand auth, toast, and auto-reconnecting WebSocket auction store
-│   │   └── test/                 # Vitest + React Testing Library tests
-│   ├── Dockerfile
-│   └── nginx.conf
-├── scripts/
-│   ├── start_local.sh            # Single-command offline LAN launcher
-│   ├── backup_db.sh              # Consistent SQLite online backup
-│   └── restore_db.sh             # Safe SQLite restore with pre-restore snapshot
-├── docs/
-│   ├── OBS_SETUP.md
-│   └── LAN_DEPLOYMENT.md
-└── docker-compose.yml
-```
-
----
-
-## Quick Start (Development)
-
-### 1. Backend
+## Quick Start (Development / Local LAN)
 ```bash
+# Backend
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 alembic upgrade head
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+uvicorn app.main:app --reload --port 8000
 
-### 2. Frontend
-```bash
+# Frontend
 cd frontend
 npm install
 npm run dev
 ```
 
-Open **http://localhost:5173** (proxies `/api`, `/ws`, and `/uploads` to `127.0.0.1:8000`).
-
-### Demo Credentials (Auto-Seeded)
-Password for all demo accounts: `Cricket@2026`
-- `superadmin` (Super Admin)
-- `tadmin` (Tournament Admin)
-- `auctioneer` (Auctioneer)
-- `operator` (Auction Operator)
-- `registrar` (Registration Manager)
-- `broadcast` (Broadcast Operator)
-- `owner_rs` / `bidder_rs` (Royal Strikers Owner & Bidder)
-- `bidder_dt` (Deccan Titans Bidder)
-- `player1` (Player)
-
----
-
-## Offline LAN Mode (Single Server)
-
+## Running Tests
 ```bash
-./scripts/start_local.sh
-```
-
-See [docs/LAN_DEPLOYMENT.md](docs/LAN_DEPLOYMENT.md) and [docs/OBS_SETUP.md](docs/OBS_SETUP.md) for tournament-day setup.
-
----
-
-## Production Deployment (Docker Compose + PostgreSQL)
-
-```bash
-docker compose up --build -d
-```
-
-Frontend & Nginx reverse-proxy run on port `80`, Backend on `8000`, and PostgreSQL 16 on an internal persistent volume.
-
----
-
-## Running Automated Tests
-
-```bash
-# Backend tests (auth, RBAC, registrations, auction engine, concurrency, undo, WebSockets)
+# Customer + Seller backend suite
 cd backend && .venv/bin/pytest -v
 
-# Frontend tests & production build
+# External Seller Storefront service suite
+cd seller_platform/backend && ../../backend/.venv/bin/pytest -v
+
+# Frontend Vitest suite + production build
 cd frontend && npm test && npm run build
 ```
 
----
-
-## Database Backup & Restoration
-
-- **UI**: Admin HQ → **LAN & Backups** → *Create Backup Now* / *Restore*
-- **CLI**:
-  ```bash
-  ./scripts/backup_db.sh
-  ./scripts/restore_db.sh backend/backups/manual_backup_YYYYMMDD_HHMMSS.db
-  ```
+## Documentation Index
+- [Architecture Audit](docs/CRICPULSE_ARCHITECTURE_AUDIT.md)
+- [Security Audit](docs/CRICPULSE_SECURITY_AUDIT.md)
+- [Database Plan](docs/CRICPULSE_DATABASE_PLAN.md)
+- [Implementation Roadmap](docs/CRICPULSE_IMPLEMENTATION_ROADMAP.md)
+- [Implementation Changelog](docs/IMPLEMENTATION_CHANGELOG.md)
+- [Production Readiness Report](docs/PRODUCTION_READINESS_REPORT.md)
+- [Seller Control Centre Guide](docs/SELLER_CONTROL_CENTRE_GUIDE.md)
+- [Customer Onboarding Guide](docs/CUSTOMER_ONBOARDING_GUIDE.md)
+- [Configuration Snapshot Guide](docs/CONFIGURATION_SNAPSHOT_GUIDE.md)
+- [Deployment & Recovery Guide](docs/DEPLOYMENT_AND_RECOVERY_GUIDE.md)

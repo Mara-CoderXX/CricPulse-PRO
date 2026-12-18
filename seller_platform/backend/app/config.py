@@ -13,12 +13,14 @@ class SellerSettings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "Satuu Bidder Pro · Seller & License Server"
+    APP_NAME: str = "CricPulse Pro · Seller & License Server"
+    ENVIRONMENT: str = "development"
     PORT: int = 8100
     DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'seller_platform.db'}"
     SECRET_KEY: str = "seller-platform-secret-change-in-production-2026"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
-    CORS_ORIGINS: List[str] = ["*"]
+    CORS_ORIGINS: List[str] = ["http://localhost:5174", "http://127.0.0.1:5174", "http://localhost:8100", "http://127.0.0.1:8100"]
+    ALLOW_SANDBOX_CHECKOUT: bool = True
 
     # Vendor default credentials (change in .env!)
     DEFAULT_VENDOR_EMAIL: str = "vendor@cricpulse.in"
@@ -29,7 +31,7 @@ class SellerSettings(BaseSettings):
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = "Satuu Bidder Pro Store <onboarding@resend.dev>"
+    EMAIL_FROM: str = "CricPulse Store <onboarding@resend.dev>"
 
 
 @lru_cache

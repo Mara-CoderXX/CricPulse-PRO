@@ -4,9 +4,12 @@ import shutil
 import socket
 import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
+from app.api.routes.broadcast import get_active_broadcast_count
 from app.core.config import get_settings
 from app.core.database import engine, get_db
 from app.models.auth import User
@@ -19,6 +22,7 @@ from app.services.email_service import (
     send_transactional_email,
 )
 from app.services.utils import log_audit
+from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/system", tags=["System & Operations"])
 settings = get_settings()
@@ -31,19 +35,43 @@ def _get_sqlite_db_path() -> Path:
     return Path(raw).resolve()
 
 
-@router.get("/health")
-def health_check(db: Session = Depends(get_db)):
+@router.get("/public-config")
+def get_public_config():
+    env_lower = settings.ENVIRONMENT.strip().lower()
     return {
-        "status": "ok",
-        "app": settings.APP_NAME,
+        "app_name": settings.APP_NAME,
         "version": settings.APP_VERSION,
-        "database": "sqlite" if settings.DATABASE_URL.startswith("sqlite") else "postgresql",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "environment": settings.ENVIRONMENT,
+        "demo_mode": bool(settings.AUTO_SEED_DEMO and env_lower != "production"),
     }
 
 
+@router.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    payload = {
+        "status": "ok" if db_ok else "degraded",
+        "app": settings.APP_NAME,
+        "version": settings.APP_VERSION,
+        "database": "sqlite" if settings.DATABASE_URL.startswith("sqlite") else "postgresql",
+        "database_ok": db_ok,
+        "ws_connections": ws_manager.total_connections(),
+        "active_broadcasts": get_active_broadcast_count(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    if not db_ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
+
+
 @router.get("/network-info")
-def get_network_info():
+def get_network_info(current_user: User = Depends(require_roles("super_admin", "org_admin", "operator"))):
     ips = []
     try:
         hostname = socket.gethostname()
@@ -69,7 +97,7 @@ def get_network_info():
 
 @router.get("/backups")
 def list_backups(
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator")),
 ):
     files = sorted(settings.BACKUP_DIR.glob("*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
     return [
@@ -84,7 +112,7 @@ def list_backups(
 
 @router.post("/backups")
 def create_backup(
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     db_path = _get_sqlite_db_path()
@@ -94,7 +122,6 @@ def create_backup(
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     backup_file = settings.BACKUP_DIR / f"auction_backup_{stamp}.db"
 
-    # Use sqlite3 online backup API for transactional consistency even with WAL active
     src = sqlite3.connect(str(db_path))
     dst = sqlite3.connect(str(backup_file))
     try:
@@ -115,19 +142,21 @@ def create_backup(
 @router.post("/backups/{filename}/restore")
 def restore_backup(
     filename: str,
-    current_user: User = Depends(require_roles("super_admin")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin")),
+    db: Session = Depends(get_db),
 ):
-    if "/" in filename or "\\" in filename or not filename.endswith(".db"):
+    if "/" in filename or "\\" in filename or ".." in filename or not filename.endswith(".db"):
         raise HTTPException(status_code=400, detail="Invalid backup filename")
-    backup_file = (settings.BACKUP_DIR / filename).resolve()
-    if not backup_file.exists():
+    backup_dir = settings.BACKUP_DIR.resolve()
+    backup_file = (backup_dir / filename).resolve()
+    if backup_file.parent != backup_dir or not backup_file.exists():
         raise HTTPException(status_code=404, detail="Backup file not found")
 
     db_path = _get_sqlite_db_path()
-    # Safety snapshot before restoring
-    pre_restore = settings.BACKUP_DIR / f"pre_restore_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.db"
+    pre_restore = backup_dir / f"pre_restore_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.db"
     shutil.copy2(db_path, pre_restore)
 
+    db.close()
     engine.dispose()
     src = sqlite3.connect(str(backup_file))
     dst = sqlite3.connect(str(db_path))
@@ -142,7 +171,7 @@ def restore_backup(
 
 @router.get("/integrations")
 def get_integrations_status(
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator")),
     db: Session = Depends(get_db),
 ):
     return {
@@ -155,10 +184,9 @@ def get_integrations_status(
 @router.post("/integrations")
 def update_integrations(
     payload: IntegrationSettingsUpdate,
-    current_user: User = Depends(require_roles("super_admin")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin")),
     db: Session = Depends(get_db),
 ):
-    # Customer Super Admin only configures their own league Resend email notifications (never vendor Razorpay keys)
     allowed_keys = {"resend_api_key", "email_from"}
     for k, v in payload.model_dump(exclude_unset=True).items():
         if v is None or k not in allowed_keys:
@@ -178,13 +206,13 @@ def update_integrations(
 @router.post("/test-email")
 def send_test_email(
     payload: TestEmailRequest,
-    current_user: User = Depends(require_roles("super_admin")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin")),
     db: Session = Depends(get_db),
 ):
     res = send_transactional_email(
         payload.to_email,
-        "Satuu Bidder Pro · Resend Integration Check",
-        "<p>Your Satuu Bidder Pro transactional email delivery via <strong>Resend</strong> is working.</p>",
+        "CricPulse Pro · Resend Integration Check",
+        "<p>Your CricPulse Pro transactional email delivery via <strong>Resend</strong> is working.</p>",
         db=db,
     )
     return res

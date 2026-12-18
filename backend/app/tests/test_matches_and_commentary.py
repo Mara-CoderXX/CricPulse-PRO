@@ -32,8 +32,9 @@ def test_match_scheduling_live_ball_by_ball_scoring_commentary_undo_and_points_t
     assert toss.status_code == 200
     assert toss.json()["status"] == "live"
 
-    # 3. Connect WebSocket to match and record deliveries
-    with client.websocket_connect(f"/ws/match/{match_id}") as ws:
+    # 3. Connect authenticated WebSocket to match and record deliveries
+    op_token = op_headers["Authorization"].split(" ", 1)[1]
+    with client.websocket_connect(f"/ws/match/{match_id}?token={op_token}") as ws:
         sync = ws.receive_json()
         assert sync["event"] == "match.sync"
 

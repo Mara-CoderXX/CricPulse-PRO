@@ -1,0 +1,513 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { SettingsPage } from "@/pages/SettingsPage";
+import { TeamDashboardPage } from "@/pages/TeamDashboardPage";
+import { OnboardingPage } from "@/pages/OnboardingPage";
+import { SellerPortalPage } from "@/pages/SellerPortalPage";
+import { BuyersPage } from "@/pages/BuyersPage";
+import { Layout } from "@/components/Layout";
+import { useAuthStore } from "@/stores/useAuthStore";
+import { useEntitlementStore } from "@/stores/useEntitlementStore";
+import { useThemeStore } from "@/stores/useThemeStore";
+import { useSellerThemeStore } from "@/stores/useSellerThemeStore";
+
+const makeQC = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it("renders SettingsPage with Basic, Advanced, Snapshots, and Factory tabs respecting entitlements", async () => {
+    useAuthStore.setState({
+      token: "test-token",
+      user: {
+        id: 1,
+        email: "admin@club.in",
+        username: "admin",
+        full_name: "Club Admin",
+        role_name: "org_admin",
+        role_display_name: "Organisation Admin",
+        permissions: ["*"],
+        is_active: true,
+        is_verified: true,
+        organisation_id: 1,
+        organisation_name: "Village XI",
+        interface_mode: "simple",
+        onboarding_completed: true,
+        created_at: new Date().toISOString(),
+      },
+    });
+    useEntitlementStore.setState({
+      interfaceMode: "simple",
+      entitlements: {
+        organisation_id: 1,
+        organisation_name: "Village XI",
+        organisation_status: "active",
+        subscription_status: "active",
+        is_active: true,
+        days_remaining: 30,
+        edition: { code: "starter", name: "Starter", support_level: "community" },
+        active_addons: [],
+        enabled_features: ["core_tournament", "live_scoring"],
+        limits: { max_active_tournaments: 1, max_teams_per_tournament: 8, max_players_per_tournament: 120, max_users: 5 },
+        usage: { active_tournaments: 1, max_teams_in_any_tournament: 4, max_players_in_any_tournament: 40, users: 2 },
+        warnings: [],
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/settings")) {
+          return new Response(
+            JSON.stringify({
+              organisation: { id: 1, name: "Village XI", org_type: "village_club", location: "Satara" },
+              basic_settings: { language: "en-IN", timezone: "Asia/Kolkata" },
+              advanced_settings: {},
+              user_preference: { locale: "en-IN", timezone: "Asia/Kolkata" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText(/Workspace & Settings/i)).toBeInTheDocument();
+    expect(screen.getByText(/Configuration Snapshots/i)).toBeInTheDocument();
+    expect(screen.getByText(/Customer Factory Settings/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Customer Factory Settings/i));
+    expect(screen.getByText(/Verify Password & Unlock Diagnostics/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Configuration Snapshots/i));
+    await waitFor(() => {
+      expect(screen.getByText(/Configuration Snapshot vs Database Backup/i)).toBeInTheDocument();
+    });
+  });
+
+  it("renders OnboardingPage wizard and advances steps with autosave", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, opts?: RequestInit) => {
+        if (url.includes("/api/onboarding/step") && opts?.method === "PUT") {
+          return new Response(JSON.stringify({ current_step: 2, completed_steps: [1], warnings: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            organisation: { id: 2, name: "New Club", org_type: "village_club", default_interface_mode: "simple" },
+            progress: { current_step: 1, completed_steps: [], draft_data: { org_name: "New Club" } },
+            entitlements: { edition: { name: "Starter" }, subscription_status: "trialing", enabled_features: ["core_tournament"] },
+            recommended_addons: [{ code: "addon_broadcast_studio", name: "Broadcast Studio", description: "OBS & RTMP", monthly_price_inr: 799 }],
+            invitable_roles: [{ name: "scorer", display_name: "Match Scorer" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <OnboardingPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Welcome to CricPulse Pro/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Save & Continue/i));
+    await waitFor(() => {
+      expect(screen.getByText(/Organisation Profile/i)).toBeInTheDocument();
+    });
+  });
+
+  it("renders isolated SellerPortalPage login screen independently of customer session", () => {
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <SellerPortalPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText(/Seller Control Centre/i)).toBeInTheDocument();
+    expect(screen.getByText(/Authenticate Seller Session/i)).toBeInTheDocument();
+  });
+
+  it("renders collapsible grouped Seller sidebar, breadcrumbs, and customer action menu", async () => {
+    window.localStorage.setItem("cricpulse_seller_token", "seller-tok");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/seller/auth/me")) {
+          return new Response(JSON.stringify({ id: 1, full_name: "Owner", email: "s@local", mfa_enabled: false }), { status: 200 });
+        }
+        if (url.includes("/api/seller/overview")) {
+          return new Response(
+            JSON.stringify({ total_customers: 2, active_customers: 2, trial_customers: 0, active_subscriptions: 2, suspended_organisations: 0, edition_distribution: { Starter: 2 }, recent_activities: [] }),
+            { status: 200 }
+          );
+        }
+        if (url.includes("/api/seller/customers")) {
+          return new Response(
+            JSON.stringify([{ id: 1, name: "Alpha Club", contact_email: "a@club.in", org_type: "village_club", status: "active", subscription_status: "active", edition: { code: "starter", name: "Starter" }, usage: { active_tournaments: 1, users: 3 }, limits: { max_active_tournaments: 1, max_users: 10 }, active_addons: [] }]),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <SellerPortalPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Breadcrumb/i)).toBeInTheDocument();
+      expect(screen.getByText(/Commercial/i)).toBeInTheDocument();
+      expect(screen.getByText(/Platform Config/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("Organisations"));
+    await waitFor(() => {
+      expect(screen.getByText("Alpha Club")).toBeInTheDocument();
+    });
+  });
+
+  it("renders BuyersPage interactive demo & seller catalogue cleanly and isolates seller theme", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/public/catalogue")) {
+          return new Response(
+            JSON.stringify({
+              editions: [{ code: "bidding_only", name: "Bidding Suite Only", monthly_price_inr: 1499, annual_price_inr: 14990, trial_days: 14, customer_description: "Standalone auctions", limits: { max_active_tournaments: 2 }, feature_keys: ["auction_engine"] }],
+              addons: [],
+              features: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <BuyersPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText(/Everything Your Cricket Tournament Needs/i)).toBeInTheDocument();
+    expect(screen.getByText(/SIMULATED SANDBOX DATA/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getAllByText("Bidding Suite Only").length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Simulate bid updates purse in isolated state and Reset works
+    fireEvent.click(screen.getAllByText(/\+ Bid/i)[0]);
+    expect(screen.getByText(/Holding: Deccan Strikers/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Reset Demo Data/i));
+    expect(screen.getByText(/Open for bidding/i)).toBeInTheDocument();
+
+    // Seller theme changes do NOT alter customer theme store
+    useThemeStore.getState().setTheme("night");
+    useSellerThemeStore.getState().setMode("light");
+    useSellerThemeStore.getState().setAccent("emerald");
+    expect(useThemeStore.getState().theme).toBe("night");
+    expect(useSellerThemeStore.getState().mode).toBe("light");
+  });
+
+  it("hides Match nav for Bidding-only and hides Projector/Broadcast for non-broadcast player role", () => {
+    useAuthStore.setState({
+      token: "t",
+      user: {
+        id: 5,
+        email: "p@club.in",
+        username: "player1",
+        full_name: "Player One",
+        role_name: "player",
+        role_display_name: "Player",
+        permissions: ["player.view"],
+        is_active: true,
+        is_verified: true,
+        interface_mode: "professional",
+        onboarding_completed: true,
+        created_at: new Date().toISOString(),
+      },
+    });
+    useEntitlementStore.setState({
+      interfaceMode: "professional",
+      entitlements: {
+        organisation_id: 1,
+        organisation_name: "Bid Club",
+        organisation_status: "active",
+        subscription_status: "active",
+        is_active: true,
+        days_remaining: 30,
+        active_addons: [],
+        enabled_features: ["core_tournament", "auction_engine", "broadcast_studio"],
+        limits: {},
+        usage: {},
+        warnings: [],
+      },
+    });
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <Layout><div>child</div></Layout>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.queryByText(/Match Centre/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Broadcast Studio/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Projector/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Player Portal/i)).toBeInTheDocument();
+  });
+
+  it("shows My Profile & Password (no admin tabs) for team bidders and hides Match section from Team Portal & Nav", async () => {
+    useAuthStore.setState({
+      token: "team-token",
+      user: {
+        id: 12,
+        email: "owner.alpha@cricpulse.local",
+        username: "owner.alpha",
+        full_name: "Alpha Team Owner",
+        phone: "+91 9000011111",
+        role_name: "team",
+        role_display_name: "Franchise Team",
+        permissions: ["team.view", "auction.bid"],
+        is_active: true,
+        is_verified: true,
+        team_id: 1,
+        team_name: "Deccan Titans",
+        organisation_id: 1,
+        organisation_name: "CricPulse League",
+        interface_mode: "professional",
+        onboarding_completed: true,
+        locale: "en-IN",
+        timezone: "Asia/Kolkata",
+        created_at: new Date().toISOString(),
+      },
+    });
+    useEntitlementStore.setState({
+      interfaceMode: "professional",
+      entitlements: {
+        organisation_id: 1,
+        organisation_name: "CricPulse League",
+        organisation_status: "active",
+        subscription_status: "active",
+        is_active: true,
+        days_remaining: 30,
+        active_addons: [],
+        enabled_features: ["core_tournament", "auction_engine", "live_scoring"],
+        limits: {},
+        usage: {},
+        warnings: [],
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/entitlements/me")) {
+          return new Response(
+            JSON.stringify({
+              organisation_id: 1,
+              organisation_name: "CricPulse League",
+              organisation_status: "active",
+              subscription_status: "active",
+              is_active: true,
+              days_remaining: 30,
+              active_addons: [],
+              enabled_features: ["core_tournament", "auction_engine", "live_scoring"],
+              limits: {},
+              usage: {},
+              warnings: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/auction/1/state")) {
+          return new Response(
+            JSON.stringify({
+              tournament_id: 1,
+              status: "idle",
+              settings: { initial_purse: 10000000, min_squad_size: 11, max_squad_size: 18, countdown_seconds: 20, currency_symbol: "₹" },
+              teams: [],
+              recent_bids: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/teams/1")) {
+          return new Response(
+            JSON.stringify({
+              id: 1,
+              tournament_id: 1,
+              name: "Deccan Titans",
+              short_name: "DT",
+              owner_name: "Alpha Owner",
+              city: "Pune",
+              team_code: "DT01",
+              status: "approved",
+              initial_purse: 10000000,
+              remaining_purse: 8800000,
+              spent_purse: 1200000,
+              players_count: 2,
+              bidders: [],
+              squad: [],
+              purse_transactions: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    const { unmount } = render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText(/My Profile & Account Security/i)).toBeInTheDocument();
+    expect(screen.getByText(/Save Personal Profile/i)).toBeInTheDocument();
+    expect(screen.getByText(/Update Password/i)).toBeInTheDocument();
+    expect(screen.getByText(/Send Reset Token/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Basic Settings/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Customer Factory Settings/i)).not.toBeInTheDocument();
+    unmount();
+
+    const { unmount: unmountLayout } = render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <Layout><div>body</div></Layout>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.queryByText(/Match Centre/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Team Portal/i)).toBeInTheDocument();
+    unmountLayout();
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <TeamDashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Live Team Bidding Pad/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Match Squad & Fixtures/i)).not.toBeInTheDocument();
+  });
+
+  it("renders Seller MFA QR setup, recovery regeneration, and Disable TOTP MFA controls", async () => {
+    window.localStorage.setItem("cricpulse_seller_token", "seller-tok");
+    let mfaEnabled = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/seller/auth/me")) {
+          return new Response(
+            JSON.stringify({ id: 1, full_name: "Owner", email: "s@local", mfa_enabled: mfaEnabled }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/seller/auth/mfa/disable")) {
+          mfaEnabled = false;
+          return new Response(JSON.stringify({ mfa_enabled: false }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/seller/auth/mfa/setup")) {
+          return new Response(
+            JSON.stringify({
+              secret: "JBSWY3DPEHPK3PXP",
+              otpauth_uri: "otpauth://totp/CricPulse",
+              qr_data_uri: "data:image/png;base64,iVBORw0KGgo=",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/seller/overview")) {
+          return new Response(
+            JSON.stringify({ total_customers: 1, active_customers: 1, trial_customers: 0, active_subscriptions: 1, suspended_organisations: 0, edition_distribution: {}, recent_activities: [] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/seller/inquiries")) {
+          return new Response(JSON.stringify({ new_count: 0, items: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <SellerPortalPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Profile & Security/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Profile & Security/i));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Disable TOTP MFA/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Regenerate Recovery Codes/i })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/6-digit Code or Recovery Code/i), { target: { value: "123456" } });
+    const pwInputs = screen.getAllByPlaceholderText(/Current Seller Password/i);
+    fireEvent.change(pwInputs[1], { target: { value: "Seller@2026" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Disable MFA$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Configure TOTP MFA/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(/Configure TOTP MFA/i));
+    await waitFor(() => {
+      expect(screen.getByAltText(/TOTP MFA QR Code/i)).toBeInTheDocument();
+    });
+  });
+});

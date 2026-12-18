@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -67,7 +68,35 @@ class Player(Base):
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     tournament = relationship("Tournament", back_populates="players")
-    registrations = relationship("PlayerRegistration", back_populates="player", cascade="all, delete-orphan")
+    registrations = relationship(
+        "PlayerRegistration",
+        foreign_keys="PlayerRegistration.player_id",
+        back_populates="player",
+        cascade="all, delete-orphan",
+    )
+
+
+class PlayerRegistrationLink(Base):
+    __tablename__ = "player_registration_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)
+    tournament_id = Column(Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), nullable=False, index=True)
+    token = Column(String(80), unique=True, nullable=False, index=True)
+    label = Column(String(120), nullable=False, default="Open Player Trial QR")
+    is_active = Column(Boolean, nullable=False, default=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    max_submissions = Column(Integer, nullable=True)
+    submissions_count = Column(Integer, nullable=False, default=0)
+    required_fields_json = Column(
+        JSON,
+        nullable=False,
+        default=lambda: ["full_name", "mobile", "email", "city", "primary_role"],
+    )
+    qr_code_path = Column(String(500), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class PlayerRegistration(Base):
@@ -76,12 +105,15 @@ class PlayerRegistration(Base):
     id = Column(Integer, primary_key=True, index=True)
     player_id = Column(Integer, ForeignKey("players.id", ondelete="CASCADE"), nullable=False, index=True)
     tournament_id = Column(Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), nullable=False, index=True)
+    registration_link_id = Column(Integer, ForeignKey("player_registration_links.id", ondelete="SET NULL"), nullable=True)
     registration_code = Column(String(50), unique=True, nullable=False, index=True)
     documents_json = Column(JSON, nullable=False, default=list)
     verification_notes = Column(Text, nullable=True)
+    correction_note = Column(Text, nullable=True)
+    duplicate_of_player_id = Column(Integer, ForeignKey("players.id", ondelete="SET NULL"), nullable=True)
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
-    status = Column(String(30), nullable=False, default="pending", index=True)  # pending, approved, rejected
+    status = Column(String(30), nullable=False, default="pending", index=True)  # pending, under_review, correction_requested, approved, rejected, withdrawn
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
-    player = relationship("Player", back_populates="registrations")
+    player = relationship("Player", foreign_keys=[player_id], back_populates="registrations")

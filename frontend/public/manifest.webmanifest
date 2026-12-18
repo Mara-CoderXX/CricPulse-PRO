@@ -1,18 +1,16 @@
 {
-  "name": "Satuu Bidder Pro · Cricket Auction & Broadcast",
-  "short_name": "Satuu Bidder Pro",
-  "description": "IPL-Grade Cricket Auction Management & Built-In Live Broadcast Studio",
+  "name": "CricPulse — Cricket Tournament Management Platform",
+  "short_name": "CricPulse",
+  "description": "Complete modular operating system for cricket player auctions, match management, and broadcasting.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#040712",
-  "theme_color": "#0284c7",
-  "orientation": "any",
+  "theme_color": "#040712",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }

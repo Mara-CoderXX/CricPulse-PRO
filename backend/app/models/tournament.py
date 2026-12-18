@@ -20,6 +20,7 @@ class Tournament(Base):
     __tablename__ = "tournaments"
 
     id = Column(Integer, primary_key=True, index=True)
+    organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=True, index=True)
     name = Column(String(200), nullable=False, index=True)
     short_name = Column(String(40), nullable=False)
     season = Column(String(40), nullable=False, default="2026")
@@ -30,6 +31,8 @@ class Tournament(Base):
     status = Column(String(40), nullable=False, default="registration_open", index=True)
     description = Column(Text, nullable=True)
     logo_url = Column(String(500), nullable=True)
+    is_public = Column(Boolean, nullable=False, default=True)
+    tournament_format = Column(String(40), nullable=False, default="T20")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)

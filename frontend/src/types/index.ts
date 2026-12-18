@@ -12,6 +12,13 @@ export interface User {
   team_id?: number | null;
   team_name?: string | null;
   player_id?: number | null;
+  organisation_id?: number | null;
+  organisation_name?: string | null;
+  organisation_status?: string | null;
+  interface_mode?: "simple" | "advanced" | "professional";
+  onboarding_completed?: boolean;
+  locale?: string;
+  timezone?: string;
   created_at: string;
 }
 
@@ -179,6 +186,7 @@ export interface AuctionState {
   tournament_short_name: string;
   session_id: number;
   session_name: string;
+  seq?: number;
   status: "idle" | "live" | "paused" | "completed";
   current_player: Player | null;
   current_bid: number | null;
@@ -242,4 +250,55 @@ export interface AuctionState {
   };
   settings: AuctionSettings;
   server_time: string;
+}
+
+export type InterfaceMode = "simple" | "advanced" | "professional";
+
+export interface OrganisationEntitlements {
+  organisation_id: number;
+  organisation_name: string;
+  organisation_status: string;
+  subscription_status: string;
+  billing_cycle?: string;
+  is_active: boolean;
+  days_remaining: number;
+  edition?: {
+    code: string;
+    name: string;
+    support_level: string;
+  } | null;
+  active_addons: Array<{
+    id: number;
+    code: string;
+    name: string;
+    source: string;
+    expires_at?: string | null;
+  }>;
+  enabled_features: string[];
+  unavailable_features?: Record<string, { name: string; upgrade_suggestion?: string }>;
+  limits: Record<string, number>;
+  usage: Record<string, number>;
+  warnings: Array<{
+    metric: string;
+    label: string;
+    current: number;
+    limit: number;
+    percent: number;
+    message: string;
+  }>;
+}
+
+export interface ConfigurationSnapshotSummary {
+  snapshot_uid: string;
+  scope: "customer" | "platform";
+  organisation_id?: number | null;
+  name: string;
+  description?: string | null;
+  config_version: number;
+  schema_version: string;
+  change_summary?: string | null;
+  is_auto_pre_restore: boolean;
+  created_by_label: string;
+  created_at: string;
+  data_json?: Record<string, any>;
 }

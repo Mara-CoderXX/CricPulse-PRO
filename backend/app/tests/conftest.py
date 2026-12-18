@@ -55,6 +55,8 @@ app.dependency_overrides[db_mod.get_db] = override_get_db
 
 @pytest.fixture(scope="module")
 def client():
+    from app.core.rate_limit import rate_limiter
+    rate_limiter.reset_for_tests()
     engine_mod.stop_countdown(1)
     Base.metadata.drop_all(bind=test_engine)
     Base.metadata.create_all(bind=test_engine)

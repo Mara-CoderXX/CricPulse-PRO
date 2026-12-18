@@ -6,10 +6,11 @@ interface AuthState {
   user: User | null;
   token: string | null;
   isLoading: boolean;
-  setSession: (token: string, user: User) => void;
+  setSession: (token: string, user: User, refreshToken?: string) => void;
   fetchMe: () => Promise<void>;
   logout: () => Promise<void>;
   hasRole: (...roles: string[]) => boolean;
+  hasPermission: (perm: string) => boolean;
 }
 
 const safeGet = (key: string): string | null => {
@@ -35,9 +36,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   token: safeGet("cricpulse_token"),
   isLoading: false,
 
-  setSession: (token, user) => {
+  setSession: (token, user, refreshToken) => {
     localStorage.setItem("cricpulse_token", token);
     localStorage.setItem("cricpulse_user", JSON.stringify(user));
+    if (refreshToken) {
+      localStorage.setItem("cricpulse_refresh_token", refreshToken);
+    }
     set({ token, user });
   },
 
@@ -51,6 +55,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ user, isLoading: false });
     } catch {
       localStorage.removeItem("cricpulse_token");
+      localStorage.removeItem("cricpulse_refresh_token");
       localStorage.removeItem("cricpulse_user");
       set({ token: null, user: null, isLoading: false });
     }
@@ -65,6 +70,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // clear locally regardless
     }
     localStorage.removeItem("cricpulse_token");
+    localStorage.removeItem("cricpulse_refresh_token");
     localStorage.removeItem("cricpulse_user");
     set({ token: null, user: null });
   },
@@ -72,7 +78,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasRole: (...roles) => {
     const u = get().user;
     if (!u) return false;
-    if (u.role_name === "super_admin") return true;
+    if (u.role_name === "super_admin" || u.role_name === "org_admin") return true;
     return roles.includes(u.role_name);
+  },
+
+  hasPermission: (perm) => {
+    const u = get().user;
+    if (!u) return false;
+    const perms = u.permissions || [];
+    return perms.includes("*") || perms.includes(perm);
   },
 }));

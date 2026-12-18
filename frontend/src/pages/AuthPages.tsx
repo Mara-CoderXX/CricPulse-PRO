@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { KeyRound, LogIn, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/useAuthStore";
@@ -25,6 +26,12 @@ export function LoginPage() {
   const { push } = useToastStore();
   const navigate = useNavigate();
 
+  const { data: pubCfg } = useQuery({
+    queryKey: ["public-config"],
+    queryFn: () => apiFetch<{ demo_mode?: boolean }>("/system/public-config"),
+  });
+  const showDemoSwitcher = pubCfg ? Boolean(pubCfg.demo_mode) : true;
+
   const routeForRole = (role: string) => {
     if (role === "super_admin") return "/admin";
     if (role === "operator") return "/auction/operator";
@@ -37,13 +44,20 @@ export function LoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await apiFetch<{ access_token: string; user: User }>("/auth/login", {
+      const res = await apiFetch<{ access_token: string; refresh_token?: string; user: User }>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ identifier, password }),
       });
-      setSession(res.access_token, res.user);
+      setSession(res.access_token, res.user, res.refresh_token);
       push({ title: `Welcome, ${res.user.full_name}`, description: res.user.role_display_name, variant: "success" });
-      navigate(routeForRole(res.user.role_name));
+      if (
+        res.user.onboarding_completed === false &&
+        ["super_admin", "org_admin", "tournament_admin", "operator"].includes(res.user.role_name)
+      ) {
+        navigate("/onboarding");
+      } else {
+        navigate(routeForRole(res.user.role_name));
+      }
     } catch (err: any) {
       push({ title: "Login Failed", description: err.message, variant: "error" });
     } finally {
@@ -52,7 +66,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-6 py-8 lg:grid-cols-2 items-start">
+    <div className={`mx-auto grid w-full ${showDemoSwitcher ? "max-w-5xl lg:grid-cols-2" : "max-w-md"} gap-6 py-8 items-start`}>
       <Card glow className="p-6 sm:p-8">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
@@ -60,9 +74,9 @@ export function LoginPage() {
           </div>
           <div>
             <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-theme-primary">
-              Sign In to Satuu Bidder Pro
+              Sign In to CricPulse Pro
             </h1>
-            <p className="text-xs text-theme-muted">5 streamlined roles for fast tournament operations</p>
+            <p className="text-xs text-theme-muted">Tournament operations, live auctions, and match scoring</p>
           </div>
         </div>
 
@@ -106,35 +120,37 @@ export function LoginPage() {
         </div>
       </Card>
 
-      <Card className="p-6">
-        <div className="mb-3 flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-purple-500" />
-          <h2 className="font-display text-lg font-bold uppercase tracking-wider text-theme-primary">
-            Quick Demo Role Switcher
-          </h2>
-        </div>
-        <p className="mb-4 text-xs text-theme-muted">
-          Click any seeded role below to fill credentials (password:{" "}
-          <code className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-sky-600 dark:text-cyan-300">Cricket@2026</code>).
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {DEMO_ACCOUNTS.map((acc) => (
-            <button
-              key={acc.id}
-              type="button"
-              onClick={() => {
-                setIdentifier(acc.id);
-                setPassword("Cricket@2026");
-              }}
-              className="surface-inset rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:border-sky-500/60"
-            >
-              <div className="font-semibold text-theme-primary">{acc.label}</div>
-              <div className="text-[11px] text-theme-muted">{acc.desc}</div>
-              <div className="mt-0.5 font-mono text-[10px] text-sky-500">@{acc.id}</div>
-            </button>
-          ))}
-        </div>
-      </Card>
+      {showDemoSwitcher && (
+        <Card className="p-6">
+          <div className="mb-3 flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-purple-500" />
+            <h2 className="font-display text-lg font-bold uppercase tracking-wider text-theme-primary">
+              Quick Demo Role Switcher
+            </h2>
+          </div>
+          <p className="mb-4 text-xs text-theme-muted">
+            Click any seeded role below to fill credentials (password:{" "}
+            <code className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-sky-600 dark:text-cyan-300">Cricket@2026</code>).
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.id}
+                type="button"
+                onClick={() => {
+                  setIdentifier(acc.id);
+                  setPassword("Cricket@2026");
+                }}
+                className="surface-inset rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:border-sky-500/60"
+              >
+                <div className="font-semibold text-theme-primary">{acc.label}</div>
+                <div className="text-[11px] text-theme-muted">{acc.desc}</div>
+                <div className="mt-0.5 font-mono text-[10px] text-sky-500">@{acc.id}</div>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

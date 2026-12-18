@@ -4,6 +4,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
@@ -36,6 +37,7 @@ class AuctionSession(Base):
     active_overlay = Column(String(50), nullable=False, default="live")
     overlay_team_id = Column(Integer, nullable=True)
     last_result_id = Column(Integer, nullable=True)
+    event_seq = Column(Integer, nullable=False, default=0)
 
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -61,6 +63,7 @@ class AuctionQueue(Base):
 
 class Bid(Base):
     __tablename__ = "bids"
+    __table_args__ = (UniqueConstraint("session_id", "client_request_id", name="uq_bid_session_client_req"),)
 
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("auction_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -121,4 +124,20 @@ class PurseTransaction(Base):
     balance_after = Column(Numeric(14, 2), nullable=False)
     description = Column(Text, nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class AuctionAuditEvent(Base):
+    __tablename__ = "auction_audit_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tournament_id = Column(Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_id = Column(Integer, ForeignKey("auction_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    seq = Column(Integer, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    event_type = Column(String(60), nullable=False, index=True)
+    previous_state_json = Column(JSON, nullable=False, default=dict)
+    new_state_json = Column(JSON, nullable=False, default=dict)
+    transaction_ref = Column(String(120), nullable=True)
+    client_request_id = Column(String(80), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)

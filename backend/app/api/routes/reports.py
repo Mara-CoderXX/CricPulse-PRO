@@ -10,12 +10,20 @@ from app.models.auction import AuctionResult, PurseTransaction
 from app.models.player import Player
 from app.models.system import AuditLog, Notification
 from app.models.team import Team
+from app.models.tenant import Organisation
+from app.services.entitlements import assert_tournament_in_org, get_current_organisation
 
 router = APIRouter(tags=["Reports & Notifications"])
 
 
 @router.get("/reports/{tournament_id}/summary")
-def get_tournament_reports(tournament_id: int, db: Session = Depends(get_db)):
+def get_tournament_reports(
+    tournament_id: int,
+    current_user: User = Depends(get_current_user),
+    org: Organisation = Depends(get_current_organisation),
+    db: Session = Depends(get_db),
+):
+    assert_tournament_in_org(db, tournament_id, org.id)
     teams = (
         db.query(Team)
         .filter(Team.tournament_id == tournament_id, Team.status == "approved")
@@ -116,12 +124,17 @@ def get_tournament_reports(tournament_id: int, db: Session = Depends(get_db)):
 def get_audit_logs(
     tournament_id: int,
     limit: int = 100,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator")),
+    org: Organisation = Depends(get_current_organisation),
     db: Session = Depends(get_db),
 ):
+    assert_tournament_in_org(db, tournament_id, org.id)
     logs = (
         db.query(AuditLog)
-        .filter((AuditLog.tournament_id == tournament_id) | (AuditLog.tournament_id.is_(None)))
+        .filter(
+            (AuditLog.tournament_id == tournament_id)
+            | ((AuditLog.tournament_id.is_(None)) & (AuditLog.organisation_id == org.id))
+        )
         .order_by(AuditLog.id.desc())
         .limit(min(limit, 300))
         .all()

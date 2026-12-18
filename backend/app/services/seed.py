@@ -2,12 +2,16 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from app.core.security import ROLE_DEFINITIONS, hash_password
 from app.models.auth import Permission, Role, RolePermission, User
+from app.models.commercial import OrganisationSubscription
+from app.models.seller import GlobalConfig, SellerAdmin
 from app.models.subscription import SubscriptionLicense, SubscriptionPlan
+from app.models.tenant import Organisation, OrganisationMember, OrganisationSetting
 from app.models.tournament import AuctionSetting, PlayerCategory, Tournament, TournamentAdmin
 from app.models.team import Team, TeamBidder, TeamMember
 from app.models.player import Player, PlayerRegistration
 from app.models.auction import AuctionQueue, AuctionSession, PurseTransaction
 from app.models.match import Match
+from app.services.feature_registry import ensure_commercial_catalogue
 from app.services.utils import generate_qr_code
 
 
@@ -141,11 +145,120 @@ def ensure_subscription_plans(db: Session) -> dict[str, SubscriptionPlan]:
 def seed_demo_data(db: Session) -> None:
     role_map = ensure_roles_and_permissions(db)
     plan_map = ensure_subscription_plans(db)
+    edition_map = ensure_commercial_catalogue(db)
 
+    seller_seeded = False
+    if db.query(SellerAdmin).count() == 0:
+        db.add(
+            SellerAdmin(
+                email="seller@cricpulse.local",
+                username="seller",
+                full_name="CricPulse Platform Owner",
+                hashed_password=hash_password("Seller@2026"),
+                mfa_enabled=False,
+                is_active=True,
+            )
+        )
+        seller_seeded = True
+    if db.query(GlobalConfig).count() == 0:
+        for k, v in (
+            ("default_edition_code", {"value": "starter"}),
+            ("default_interface_mode", {"value": "simple"}),
+            ("maintenance_mode", {"enabled": False, "message": ""}),
+            ("global_banner", {"enabled": False, "text": ""}),
+            ("security_policy", {"min_password_length": 8, "require_seller_mfa_in_prod": True}),
+            ("default_branding", {"app_name": "CricPulse Pro", "primary_color": "#00D4FF"}),
+        ):
+            db.add(GlobalConfig(key=k, value_json=v, is_sensitive=False))
+        seller_seeded = True
+    if seller_seeded:
+        db.commit()
+
+    # Ensure pre-existing local databases upgraded from earlier schemas have a default organisation,
+    # memberships, subscription, and non-null organisation_id on existing tournaments.
     if db.query(Tournament).count() > 0:
+        org = db.query(Organisation).order_by(Organisation.id.asc()).first()
+        if not org:
+            org = Organisation(
+                name="Metro Premier League Committee",
+                slug="metro-premier-league",
+                org_type="tournament_operator",
+                location="Pune, Maharashtra",
+                contact_email="superadmin@cricpulse.local",
+                contact_phone="+91-9810000001",
+                status="active",
+                default_interface_mode="professional",
+                onboarding_completed=True,
+            )
+            db.add(org)
+            db.flush()
+            db.add(
+                OrganisationSetting(
+                    organisation_id=org.id,
+                    interface_mode="professional",
+                    branding_json={"primary_color": "#00D4FF", "accent_color": "#F59E0B"},
+                    basic_settings_json={"language": "en-IN", "timezone": "Asia/Kolkata"},
+                    advanced_settings_json={"export_format": "csv"},
+                )
+            )
+        db.query(Tournament).filter(Tournament.organisation_id.is_(None)).update({"organisation_id": org.id})
+        db.query(SubscriptionLicense).filter(SubscriptionLicense.organisation_id.is_(None)).update({"organisation_id": org.id})
+        for u in db.query(User).all():
+            has_mem = db.query(OrganisationMember).filter(OrganisationMember.user_id == u.id).first()
+            if not has_mem:
+                db.add(
+                    OrganisationMember(
+                        organisation_id=org.id,
+                        user_id=u.id,
+                        role_id=u.role_id,
+                        is_default=True,
+                        is_active=True,
+                    )
+                )
+        if db.query(OrganisationSubscription).filter(OrganisationSubscription.organisation_id == org.id).count() == 0:
+            now = datetime.now(timezone.utc)
+            pro_ed = edition_map.get("professional") or next(iter(edition_map.values()))
+            db.add(
+                OrganisationSubscription(
+                    organisation_id=org.id,
+                    edition_id=pro_ed.id,
+                    billing_cycle="annual",
+                    status="active",
+                    started_at=now,
+                    expires_at=now + timedelta(days=180),
+                    grandfathered_limits_json=dict(pro_ed.limits_json or {}),
+                    notes="Backfilled Demo Professional Subscription",
+                )
+            )
+        db.commit()
         return
 
     demo_pw = hash_password("Cricket@2026")
+
+    org = db.query(Organisation).filter(Organisation.slug == "metro-premier-league").first()
+    if not org:
+        org = Organisation(
+            name="Metro Premier League Committee",
+            slug="metro-premier-league",
+            org_type="tournament_operator",
+            location="Pune, Maharashtra",
+            contact_email="superadmin@cricpulse.local",
+            contact_phone="+91-9810000001",
+            status="active",
+            default_interface_mode="professional",
+            onboarding_completed=True,
+        )
+        db.add(org)
+        db.flush()
+        db.add(
+            OrganisationSetting(
+                organisation_id=org.id,
+                interface_mode="professional",
+                branding_json={"primary_color": "#00D4FF", "accent_color": "#F59E0B"},
+                basic_settings_json={"language": "en-IN", "timezone": "Asia/Kolkata"},
+                advanced_settings_json={"export_format": "csv"},
+            )
+        )
 
     def get_or_create_user(email: str, username: str, full_name: str, role_name: str, phone: str = "+91-9800000000") -> User:
         u = db.query(User).filter(User.email == email).first()
@@ -162,34 +275,67 @@ def seed_demo_data(db: Session) -> None:
             )
             db.add(u)
             db.flush()
+        member = db.query(OrganisationMember).filter(
+            OrganisationMember.organisation_id == org.id,
+            OrganisationMember.user_id == u.id,
+        ).first()
+        if not member:
+            db.add(
+                OrganisationMember(
+                    organisation_id=org.id,
+                    user_id=u.id,
+                    role_id=u.role_id,
+                    is_default=True,
+                    is_active=True,
+                )
+            )
         return u
 
     super_admin = get_or_create_user("superadmin@cricpulse.local", "superadmin", "Vikramaditya Rao", "super_admin", "+91-9810000001")
     operator = get_or_create_user("operator@cricpulse.local", "operator", "Rohan Kulkarni", "operator", "+91-9810000004")
     viewer = get_or_create_user("viewer@cricpulse.local", "viewer", "Public Viewer", "viewer", "+91-9810000007")
 
-    # Seed active remembered subscription for Super Admin
+    # Seed active remembered subscription for Super Admin & Organisation
     now = datetime.now(timezone.utc)
-    if db.query(SubscriptionLicense).count() == 0:
+    lic = db.query(SubscriptionLicense).filter(SubscriptionLicense.license_key == "CRIC-DIST-DEMO-2026").first()
+    if not lic:
+        lic = SubscriptionLicense(
+            organisation_id=org.id,
+            license_key="CRIC-DIST-DEMO-2026",
+            plan_id=plan_map["district_pro"].id,
+            buyer_name=super_admin.full_name,
+            buyer_email=super_admin.email,
+            organization_name="Metro Premier League Committee",
+            payment_reference="PAY-SEED-2026",
+            amount_paid_inr=34999,
+            status="active",
+            activated_by_user_id=super_admin.id,
+            remember_token="demo-remember-superadmin-2026",
+            device_label="Primary Auction Server",
+            activated_at=now,
+            expires_at=now + timedelta(days=180),
+        )
+        db.add(lic)
+        db.flush()
+
+    if db.query(OrganisationSubscription).filter(OrganisationSubscription.organisation_id == org.id).count() == 0:
+        pro_ed = edition_map["professional"]
         db.add(
-            SubscriptionLicense(
-                license_key="CRIC-DIST-DEMO-2026",
-                plan_id=plan_map["district_pro"].id,
-                buyer_name=super_admin.full_name,
-                buyer_email=super_admin.email,
-                organization_name="Metro Premier League Committee",
-                payment_reference="PAY-SEED-2026",
-                amount_paid_inr=34999,
+            OrganisationSubscription(
+                organisation_id=org.id,
+                edition_id=pro_ed.id,
+                billing_cycle="annual",
                 status="active",
-                activated_by_user_id=super_admin.id,
-                remember_token="demo-remember-superadmin-2026",
-                device_label="Primary Auction Server",
-                activated_at=now,
+                started_at=now,
                 expires_at=now + timedelta(days=180),
+                grandfathered_limits_json=dict(pro_ed.limits_json or {}),
+                license_id=lic.id,
+                notes="Seeded Professional Demo Subscription",
             )
         )
 
     tournament = Tournament(
+        organisation_id=org.id,
         name="Metro Premier League 2026",
         short_name="MPL 2026",
         season="Season 4 · 2026",

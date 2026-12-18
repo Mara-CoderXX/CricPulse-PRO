@@ -1,14 +1,16 @@
 import { create } from "zustand";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getAuthToken } from "@/lib/api";
 import { getWsUrl } from "@/lib/utils";
 import type { AuctionState } from "@/types";
 
 interface AuctionStore {
   state: AuctionState | null;
   connected: boolean;
+  isStale: boolean;
+  lastSeq: number;
   lastEvent: string | null;
   tournamentId: number | null;
-  connect: (tournamentId: number) => void;
+  connect: (tournamentId: number, mode?: "auto" | "public") => void;
   disconnect: () => void;
   refreshState: (tournamentId: number) => Promise<void>;
 }
@@ -33,30 +35,36 @@ function clearTimers() {
 export const useAuctionStore = create<AuctionStore>((set, get) => ({
   state: null,
   connected: false,
+  isStale: false,
+  lastSeq: 0,
   lastEvent: null,
   tournamentId: null,
 
   refreshState: async (tournamentId: number) => {
     const fresh = await apiFetch<AuctionState>(`/auction/${tournamentId}/state`);
-    set({ state: fresh, tournamentId });
+    set({ state: fresh, tournamentId, lastSeq: fresh.seq ?? 0, isStale: false });
   },
 
-  connect: (tournamentId: number) => {
+  connect: (tournamentId: number, mode: "auto" | "public" = "auto") => {
     if (socket && activeTournamentId === tournamentId && socket.readyState <= WebSocket.OPEN) {
       return;
     }
     get().disconnect();
     activeTournamentId = tournamentId;
-    set({ tournamentId });
+    set({ tournamentId, isStale: false });
 
     const openSocket = () => {
       if (activeTournamentId !== tournamentId) return;
-      const ws = new WebSocket(getWsUrl(`/ws/auction/${tournamentId}`));
+      const token = mode === "public" ? null : getAuthToken();
+      const wsPath = token
+        ? `/ws/auction/${tournamentId}?token=${encodeURIComponent(token)}`
+        : `/ws/public/auction/${tournamentId}`;
+      const ws = new WebSocket(getWsUrl(wsPath));
       socket = ws;
 
       ws.onopen = () => {
         reconnectAttempts = 0;
-        set({ connected: true });
+        set({ connected: true, isStale: false });
         pingTimer = window.setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send("ping");
@@ -80,16 +88,42 @@ export const useAuctionStore = create<AuctionStore>((set, get) => ({
             return;
           }
 
+          const incomingSeq = typeof data?.seq === "number" ? data.seq : null;
+          const prevSeq = get().lastSeq;
+
+          if (event !== "state.sync" && incomingSeq !== null) {
+            if (incomingSeq < prevSeq) {
+              return; // Ignore out-of-order stale frame
+            }
+            if (prevSeq > 0 && incomingSeq > prevSeq + 1) {
+              // Gap detected -> resync cleanly
+              set({ isStale: true });
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send("sync");
+              } else {
+                get().refreshState(tournamentId).catch(() => {});
+              }
+              return;
+            }
+          }
+
           if (event === "team.purse.updated" && data?.teams) {
             set((s) => ({
               lastEvent: event,
+              lastSeq: incomingSeq ?? s.lastSeq,
+              isStale: false,
               state: s.state ? { ...s.state, teams: data.teams } : s.state,
             }));
             return;
           }
 
           if (data && typeof data === "object" && "session_id" in data) {
-            set({ state: data as AuctionState, lastEvent: event });
+            set({
+              state: data as AuctionState,
+              lastEvent: event,
+              lastSeq: incomingSeq ?? get().lastSeq,
+              isStale: false,
+            });
           }
         } catch {
           // ignore malformed messages
@@ -98,7 +132,7 @@ export const useAuctionStore = create<AuctionStore>((set, get) => ({
 
       ws.onclose = () => {
         clearTimers();
-        set({ connected: false });
+        set({ connected: false, isStale: true });
         if (activeTournamentId === tournamentId) {
           const delay = Math.min(1000 * Math.pow(1.5, reconnectAttempts), 8000);
           reconnectAttempts += 1;
@@ -111,8 +145,9 @@ export const useAuctionStore = create<AuctionStore>((set, get) => ({
       };
     };
 
-    // Fetch authoritative REST state immediately as well
-    get().refreshState(tournamentId).catch(() => {});
+    if (mode !== "public") {
+      get().refreshState(tournamentId).catch(() => {});
+    }
     openSocket();
   },
 

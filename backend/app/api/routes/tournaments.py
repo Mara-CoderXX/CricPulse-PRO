@@ -1,21 +1,29 @@
-from typing import List
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_client_ip, get_current_user, require_roles
+from app.api.deps import get_client_ip, get_current_user, get_current_user_optional, require_roles
 from app.api.routes.subscriptions import require_active_subscription
 from app.core.database import get_db
 from app.models.auth import User
 from app.models.auction import AuctionResult, AuctionSession
 from app.models.player import Player
 from app.models.team import Team
+from app.models.tenant import Organisation
 from app.models.tournament import AuctionSetting, PlayerCategory, Tournament, TournamentAdmin
 from app.schemas.schemas import (
     AuctionSettingsUpdate,
     CategoryCreate,
     TournamentCreate,
     TournamentUpdate,
+)
+from app.services.entitlements import (
+    assert_tournament_in_org,
+    check_usage_limit,
+    evaluate_organisation_entitlements,
+    get_current_organisation,
+    require_feature,
 )
 from app.services.utils import log_audit
 
@@ -65,16 +73,44 @@ def serialize_tournament(t: Tournament, db: Session) -> dict:
 
 
 @router.get("")
-def list_tournaments(db: Session = Depends(get_db)):
-    items = db.query(Tournament).order_by(Tournament.id.desc()).all()
+def list_tournaments(
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Tournament)
+    if current_user:
+        from app.services.entitlements import resolve_user_organisation
+        try:
+            org = resolve_user_organisation(db, current_user)
+            q = q.filter(Tournament.organisation_id == org.id)
+        except HTTPException:
+            q = q.filter(Tournament.is_public == True)
+    else:
+        q = q.filter(Tournament.is_public == True)
+    items = q.order_by(Tournament.id.desc()).all()
     return [serialize_tournament(t, db) for t in items]
 
 
 @router.get("/{tournament_id}")
-def get_tournament(tournament_id: int, db: Session = Depends(get_db)):
+def get_tournament(
+    tournament_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
     t = db.query(Tournament).filter(Tournament.id == tournament_id).first()
     if not t:
         raise HTTPException(status_code=404, detail="Tournament not found")
+    if current_user:
+        from app.services.entitlements import resolve_user_organisation
+        try:
+            org = resolve_user_organisation(db, current_user)
+            if t.organisation_id is not None and t.organisation_id != org.id:
+                raise HTTPException(status_code=403, detail="Cross-organisation access denied")
+        except HTTPException as exc:
+            if exc.status_code == 403 and not t.is_public:
+                raise
+    elif not t.is_public:
+        raise HTTPException(status_code=403, detail="Tournament is private")
     return serialize_tournament(t, db)
 
 
@@ -82,11 +118,26 @@ def get_tournament(tournament_id: int, db: Session = Depends(get_db)):
 def create_tournament(
     payload: TournamentCreate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "tournament_admin")),
+    org: Organisation = Depends(get_current_organisation),
+    _ent: dict = Depends(require_feature("core_tournament")),
     db: Session = Depends(get_db),
 ):
     require_active_subscription(db, current_user)
+    check_usage_limit(db, org.id, "active_tournaments", proposed_increment=1)
+    check_usage_limit(db, org.id, "total_tournaments", proposed_increment=1)
+    ent = evaluate_organisation_entitlements(db, org.id)
+    if ent["usage"]["active_tournaments"] >= 1 and "multi_tournament" not in ent["enabled_features"]:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "FEATURE_NOT_ENTITLED",
+                "message": "Multiple active tournaments require the Multi-Tournament Management feature or League+ edition.",
+                "required_feature": "multi_tournament",
+            },
+        )
     t = Tournament(
+        organisation_id=org.id,
         name=payload.name,
         short_name=payload.short_name,
         season=payload.season,
@@ -122,6 +173,12 @@ def create_tournament(
         )
     )
     log_audit(db, "tournament.created", "tournament", t.id, user_id=current_user.id, tournament_id=t.id, ip_address=get_client_ip(request))
+    db.execute(func.count(Tournament.id))  # ensure flush
+    # Also stamp organisation_id on the audit log
+    from app.models.system import AuditLog
+    last_log = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
+    if last_log:
+        last_log.organisation_id = org.id
     db.commit()
     db.refresh(t)
     return serialize_tournament(t, db)
@@ -132,12 +189,11 @@ def update_tournament(
     tournament_id: int,
     payload: TournamentUpdate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "tournament_admin")),
+    org: Organisation = Depends(get_current_organisation),
     db: Session = Depends(get_db),
 ):
-    t = db.query(Tournament).filter(Tournament.id == tournament_id).first()
-    if not t:
-        raise HTTPException(status_code=404, detail="Tournament not found")
+    t = assert_tournament_in_org(db, tournament_id, org.id)
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(t, k, v)
     log_audit(db, "tournament.updated", "tournament", t.id, user_id=current_user.id, tournament_id=t.id, ip_address=get_client_ip(request))
@@ -151,9 +207,11 @@ def update_auction_settings(
     tournament_id: int,
     payload: AuctionSettingsUpdate,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "tournament_admin")),
+    org: Organisation = Depends(get_current_organisation),
     db: Session = Depends(get_db),
 ):
+    assert_tournament_in_org(db, tournament_id, org.id)
     s = db.query(AuctionSetting).filter(AuctionSetting.tournament_id == tournament_id).first()
     if not s:
         raise HTTPException(status_code=404, detail="Tournament settings not found")
@@ -177,12 +235,11 @@ def update_auction_settings(
 def create_category(
     tournament_id: int,
     payload: CategoryCreate,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "tournament_admin")),
+    org: Organisation = Depends(get_current_organisation),
     db: Session = Depends(get_db),
 ):
-    t = db.query(Tournament).filter(Tournament.id == tournament_id).first()
-    if not t:
-        raise HTTPException(status_code=404, detail="Tournament not found")
+    t = assert_tournament_in_org(db, tournament_id, org.id)
     existing = db.query(PlayerCategory).filter(
         PlayerCategory.tournament_id == tournament_id,
         PlayerCategory.code == payload.code.upper(),
@@ -212,10 +269,23 @@ def create_category(
 
 
 @router.get("/{tournament_id}/dashboard-summary")
-def get_dashboard_summary(tournament_id: int, db: Session = Depends(get_db)):
+def get_dashboard_summary(
+    tournament_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
     t = db.query(Tournament).filter(Tournament.id == tournament_id).first()
     if not t:
         raise HTTPException(status_code=404, detail="Tournament not found")
+    if current_user:
+        from app.services.entitlements import resolve_user_organisation
+        try:
+            org = resolve_user_organisation(db, current_user)
+            if t.organisation_id is not None and t.organisation_id != org.id:
+                raise HTTPException(status_code=403, detail="Cross-organisation access denied")
+        except HTTPException as exc:
+            if exc.status_code == 403:
+                raise
 
     total_teams = db.query(Team).filter(Team.tournament_id == tournament_id).count()
     approved_teams = db.query(Team).filter(Team.tournament_id == tournament_id, Team.status == "approved").count()

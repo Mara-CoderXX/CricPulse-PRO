@@ -1,6 +1,7 @@
 import React, { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, UserPlus } from "lucide-react";
+import { AlertTriangle, CheckCircle2, QrCode, UserPlus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToastStore } from "@/stores/useToastStore";
 import { Button, Card, Input, Select, Textarea } from "@/components/ui/Primitives";
@@ -8,9 +9,20 @@ import type { Player, Tournament } from "@/types";
 
 export function PlayerRegisterPage() {
   const { push } = useToastStore();
+  const [searchParams] = useSearchParams();
+  const qrToken = searchParams.get("token");
+
+  const { data: qrInfo, error: qrError } = useQuery({
+    queryKey: ["player-qr-info", qrToken],
+    queryFn: () => apiFetch<any>(`/players/qr-info/${encodeURIComponent(qrToken || "")}`),
+    enabled: !!qrToken,
+    retry: false,
+  });
+
   const { data: tournaments = [] } = useQuery({
     queryKey: ["tournaments"],
     queryFn: () => apiFetch<Tournament[]>("/tournaments"),
+    enabled: !qrToken,
   });
 
   const [form, setForm] = useState({
@@ -45,38 +57,56 @@ export function PlayerRegisterPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      const player = await apiFetch<Player>("/players/register", {
+      const endpoint = qrToken ? `/players/register-qr/${encodeURIComponent(qrToken)}` : "/players/register";
+      const bodyPayload = qrToken
+        ? {
+            full_name: form.full_name,
+            date_of_birth: form.date_of_birth || null,
+            mobile: form.mobile,
+            email: form.email,
+            city: form.city,
+            batting_style: form.batting_style,
+            bowling_style: form.bowling_style,
+            primary_role: form.primary_role,
+            classification: form.classification,
+            playing_experience: form.playing_experience,
+            previous_teams: form.previous_teams,
+            achievements: form.achievements,
+            preferred_category: form.preferred_category,
+          }
+        : {
+            tournament_id: Number(form.tournament_id || tournaments[0]?.id || 1),
+            full_name: form.full_name,
+            date_of_birth: form.date_of_birth || null,
+            mobile: form.mobile,
+            email: form.email,
+            city: form.city,
+            batting_style: form.batting_style,
+            bowling_style: form.bowling_style,
+            primary_role: form.primary_role,
+            classification: form.classification,
+            playing_experience: form.playing_experience,
+            previous_teams: form.previous_teams,
+            achievements: form.achievements,
+            preferred_category: form.preferred_category,
+            password: form.password,
+            stats_json: {
+              matches: Number(form.matches),
+              runs: Number(form.runs),
+              wickets: Number(form.wickets),
+              batting_avg: Number(form.batting_avg),
+              strike_rate: Number(form.strike_rate),
+              economy: Number(form.economy),
+              highest_score: form.highest_score,
+              best_bowling: form.best_bowling,
+            },
+          };
+      const player = await apiFetch<Player>(endpoint, {
         method: "POST",
-        body: JSON.stringify({
-          tournament_id: Number(form.tournament_id || tournaments[0]?.id || 1),
-          full_name: form.full_name,
-          date_of_birth: form.date_of_birth || null,
-          mobile: form.mobile,
-          email: form.email,
-          city: form.city,
-          batting_style: form.batting_style,
-          bowling_style: form.bowling_style,
-          primary_role: form.primary_role,
-          classification: form.classification,
-          playing_experience: form.playing_experience,
-          previous_teams: form.previous_teams,
-          achievements: form.achievements,
-          preferred_category: form.preferred_category,
-          password: form.password,
-          stats_json: {
-            matches: Number(form.matches),
-            runs: Number(form.runs),
-            wickets: Number(form.wickets),
-            batting_avg: Number(form.batting_avg),
-            strike_rate: Number(form.strike_rate),
-            economy: Number(form.economy),
-            highest_score: form.highest_score,
-            best_bowling: form.best_bowling,
-          },
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       setSubmitted(player);
-      push({ title: "Player Registered", description: `Code: ${player.player_code}`, variant: "success" });
+      push({ title: "Player Registered (Pending Review)", description: `Code: ${player.player_code}`, variant: "success" });
     } catch (err: any) {
       push({ title: "Registration Error", description: err.message, variant: "error" });
     } finally {
@@ -84,12 +114,25 @@ export function PlayerRegisterPage() {
     }
   };
 
+  if (qrToken && qrError) {
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <Card className="p-8 text-center space-y-3 border-rose-500/40">
+          <AlertTriangle className="mx-auto h-10 w-10 text-rose-400" />
+          <h1 className="font-display text-2xl font-bold text-theme-primary">QR Registration Unavailable</h1>
+          <p className="text-xs text-theme-muted">{(qrError as Error).message}</p>
+        </Card>
+      </div>
+    );
+  }
+
   if (submitted) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <Card glow className="p-8 text-center space-y-4">
           <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
           <h1 className="font-display text-3xl font-bold text-theme-primary">Player Application Submitted!</h1>
+          <p className="text-xs text-theme-muted">Status: Pending Review. Organiser approval is required before entering the auction pool.</p>
           <div className="surface-inset grid grid-cols-2 gap-3 rounded-xl p-4 text-left">
             <div>
               <div className="text-[11px] uppercase text-theme-muted">Registration ID</div>

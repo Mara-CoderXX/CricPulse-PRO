@@ -4,6 +4,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
 )
@@ -28,6 +29,8 @@ class Match(Base):
     toss_decision = Column(String(10), nullable=True)  # bat, bowl
     winner_team_id = Column(Integer, ForeignKey("teams.id"), nullable=True)
     result_summary = Column(String(255), nullable=True)
+    active_overlay = Column(String(40), nullable=False, default="score_bug")  # score_bug, between_overs, scorecard, stinger, clean_feed
+    overlay_payload_json = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

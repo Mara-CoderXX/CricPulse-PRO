@@ -1,15 +1,18 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_user, get_current_user_optional, require_roles
 from app.core.database import get_db
-from app.core.security import hash_password
-from app.models.auth import Role, User
+from app.core.security import create_access_token, hash_password, hash_token
+from app.models.auth import Role, User, UserSession
 from app.models.auction import PurseTransaction, TeamSquad
 from app.models.player import Player
-from app.models.team import Team, TeamBidder, TeamMember
+from app.models.team import Team, TeamBidder, TeamBidderPass, TeamMember
+from app.models.tenant import OrganisationMember
 from app.models.tournament import AuctionSetting, Tournament
 from app.schemas.schemas import (
     ApprovalDecision,
@@ -18,13 +21,14 @@ from app.schemas.schemas import (
     TeamUpdateRequest,
 )
 from app.services.email_service import send_transactional_email
-from app.services.utils import create_notification, generate_qr_code, log_audit, save_uploaded_file
+from app.services.entitlements import assert_tournament_in_org, check_usage_limit, resolve_user_organisation
+from app.services.utils import create_notification, generate_qr_code, log_audit, save_uploaded_file, to_decimal
 
 router = APIRouter(prefix="/teams", tags=["Teams"])
 
 
-def serialize_team(t: Team, db: Session, include_squad: bool = False) -> dict:
-    bidders = db.query(TeamBidder).filter(TeamBidder.team_id == t.id).all()
+def serialize_team(t: Team, db: Session, include_squad: bool = False, include_pii: bool = False) -> dict:
+    bidders = db.query(TeamBidder).filter(TeamBidder.team_id == t.id).all() if include_pii else []
     data = {
         "id": t.id,
         "tournament_id": t.tournament_id,
@@ -35,14 +39,14 @@ def serialize_team(t: Team, db: Session, include_squad: bool = False) -> dict:
         "logo_url": t.logo_url,
         "primary_color": t.primary_color,
         "secondary_color": t.secondary_color,
-        "owner_user_id": t.owner_user_id,
+        "owner_user_id": t.owner_user_id if include_pii else None,
         "owner_name": t.owner_name,
-        "owner_phone": t.owner_phone,
-        "owner_email": t.owner_email,
+        "owner_phone": t.owner_phone if include_pii else "",
+        "owner_email": t.owner_email if include_pii else "",
         "city": t.city,
         "representative_name": t.representative_name,
-        "representative_phone": t.representative_phone,
-        "documents_json": t.documents_json or [],
+        "representative_phone": t.representative_phone if include_pii else None,
+        "documents_json": (t.documents_json or []) if include_pii else [],
         "qr_code_path": t.qr_code_path,
         "status": t.status,
         "rejection_reason": t.rejection_reason,
@@ -89,54 +93,267 @@ def serialize_team(t: Team, db: Session, include_squad: bool = False) -> dict:
 def list_teams(
     tournament_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    q = db.query(Team)
+    q = db.query(Team).join(Tournament, Tournament.id == Team.tournament_id)
+    if current_user:
+        try:
+            org = resolve_user_organisation(db, current_user)
+            q = q.filter(Tournament.organisation_id == org.id)
+        except HTTPException:
+            q = q.filter(Tournament.is_public == True)
+    else:
+        q = q.filter(Tournament.is_public == True)
     if tournament_id:
         q = q.filter(Team.tournament_id == tournament_id)
     if status_filter:
         q = q.filter(Team.status == status_filter)
     teams = q.order_by(Team.id.asc()).all()
-    return [serialize_team(t, db, include_squad=True) for t in teams]
+    can_view_pii = bool(current_user and current_user.role and current_user.role.name in {"super_admin", "org_admin", "operator", "registration_manager", "team"})
+    return [serialize_team(t, db, include_squad=True, include_pii=can_view_pii) for t in teams]
 
 
 @router.get("/{team_id}")
-def get_team(team_id: int, db: Session = Depends(get_db)):
-    t = db.query(Team).filter(Team.id == team_id).first()
-    if not t:
-        raise HTTPException(status_code=404, detail="Team not found")
-    data = serialize_team(t, db, include_squad=True)
-    txs = (
-        db.query(PurseTransaction)
-        .filter(PurseTransaction.team_id == t.id)
-        .order_by(PurseTransaction.created_at.desc())
-        .all()
-    )
-    data["purse_transactions"] = [
-        {
-            "id": tx.id,
-            "transaction_type": tx.transaction_type,
-            "amount": float(tx.amount),
-            "balance_before": float(tx.balance_before),
-            "balance_after": float(tx.balance_after),
-            "description": tx.description,
-            "created_at": tx.created_at.isoformat(),
-        }
-        for tx in txs
-    ]
-    return data
-
-
-@router.post("/register", status_code=status.HTTP_201_CREATED)
-def register_team(
-    payload: TeamRegisterRequest,
-    request: Request,
+def get_team(
+    team_id: int,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    tournament = db.query(Tournament).filter(Tournament.id == payload.tournament_id).first()
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Tournament not found")
+    t = db.query(Team).filter(Team.id == team_id).first()
+    if not t:
+        raise HTTPException(status_code=404, detail="Team not found")
+    tourney = db.query(Tournament).filter(Tournament.id == t.tournament_id).first()
+    if current_user:
+        org = resolve_user_organisation(db, current_user)
+        if tourney and tourney.organisation_id is not None and tourney.organisation_id != org.id:
+            raise HTTPException(status_code=403, detail="Cross-organisation access denied")
+    elif tourney and not tourney.is_public:
+        raise HTTPException(status_code=403, detail="Tournament is private")
+    can_view_pii = bool(
+        current_user
+        and current_user.role
+        and (
+            current_user.role.name in {"super_admin", "org_admin", "operator", "registration_manager"}
+            or t.owner_user_id == current_user.id
+        )
+    )
+    data = serialize_team(t, db, include_squad=True, include_pii=can_view_pii)
+    if can_view_pii:
+        txs = (
+            db.query(PurseTransaction)
+            .filter(PurseTransaction.team_id == t.id)
+            .order_by(PurseTransaction.created_at.desc())
+            .all()
+        )
+        data["purse_transactions"] = [
+            {
+                "id": tx.id,
+                "transaction_type": tx.transaction_type,
+                "amount": float(tx.amount),
+                "balance_before": float(tx.balance_before),
+                "balance_after": float(tx.balance_after),
+                "description": tx.description,
+                "created_at": tx.created_at.isoformat(),
+            }
+            for tx in txs
+        ]
+    else:
+        data["purse_transactions"] = []
+    return data
+
+
+class BidderPassCreateRequest(BaseModel):
+    authorised_bidder_name: str = Field(..., min_length=2, max_length=150)
+    authorised_email: str = Field(..., min_length=4, max_length=255)
+    authorised_phone: Optional[str] = None
+    expires_in_hours: int = Field(72, ge=1, le=720)
+
+
+class BidderPassActivateRequest(BaseModel):
+    pass_code: str = Field(..., min_length=4, max_length=60)
+    activation_token: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+@router.post("/bidder-passes/activate")
+def activate_bidder_pass(payload: BidderPassActivateRequest, request: Request, db: Session = Depends(get_db)):
+    pass_row = db.query(TeamBidderPass).filter(TeamBidderPass.pass_code == payload.pass_code.strip().upper()).first()
+    if not pass_row or pass_row.status == "revoked" or pass_row.revoked_at is not None:
+        raise HTTPException(status_code=403, detail="Bidder pass is invalid or has been revoked")
+    if pass_row.status == "activated":
+        raise HTTPException(status_code=409, detail="Bidder pass has already been activated")
+    now = datetime.now(timezone.utc)
+    exp = pass_row.expires_at.replace(tzinfo=timezone.utc) if pass_row.expires_at.tzinfo is None else pass_row.expires_at
+    if exp <= now:
+        raise HTTPException(status_code=410, detail="Bidder pass activation window has expired")
+    if hash_token(payload.activation_token.strip()) != pass_row.activation_token_hash:
+        raise HTTPException(status_code=403, detail="Invalid bidder pass activation token")
+
+    team = db.query(Team).filter(Team.id == pass_row.team_id).first()
+    if not team or team.status != "approved":
+        raise HTTPException(status_code=403, detail="Team must be approved before activating a bidder pass")
+
+    email_clean = pass_row.authorised_email.lower()
+    user = db.query(User).filter(User.email == email_clean).first()
+    team_role = db.query(Role).filter(Role.name == "team").first()
+    if not user:
+        uname = f"bidder_{team.short_name.lower()}_{pass_row.bidder_number}_{secrets.token_hex(2)}"
+        user = User(
+            email=email_clean,
+            username=uname,
+            full_name=pass_row.authorised_bidder_name,
+            phone=pass_row.authorised_phone,
+            hashed_password=hash_password(payload.password),
+            role_id=team_role.id,
+            is_active=True,
+            is_verified=True,
+        )
+        db.add(user)
+        db.flush()
+    else:
+        user.hashed_password = hash_password(payload.password)
+        user.is_active = True
+
+    if not db.query(OrganisationMember).filter(OrganisationMember.organisation_id == pass_row.organisation_id, OrganisationMember.user_id == user.id).first():
+        db.add(OrganisationMember(organisation_id=pass_row.organisation_id, user_id=user.id, role_id=user.role_id, is_default=True, is_active=True))
+
+    bidder = db.query(TeamBidder).filter(TeamBidder.team_id == team.id, TeamBidder.user_id == user.id).first()
+    if not bidder:
+        db.add(TeamBidder(team_id=team.id, user_id=user.id, bidder_name=pass_row.authorised_bidder_name, email=email_clean, phone=pass_row.authorised_phone, is_active=True))
+    else:
+        bidder.is_active = True
+
+    pass_row.status = "activated"
+    pass_row.activated_at = now
+    pass_row.activated_user_id = user.id
+
+    tok, jti, tok_exp = create_access_token(user.id, "team", ["auction.bid", "team.manage"], audience="customer")
+    db.add(UserSession(user_id=user.id, jti=jti, expires_at=tok_exp, ip_address=get_client_ip(request)))
+    log_audit(db, "bidder_pass.activated", "team_bidder_pass", pass_row.id, user_id=user.id, tournament_id=pass_row.tournament_id, organisation_id=pass_row.organisation_id)
+    db.commit()
+    return {"access_token": tok, "team_id": team.id, "team_name": team.name, "pass_code": pass_row.pass_code, "bidder_number": pass_row.bidder_number}
+
+
+@router.post("/bidder-passes/{pass_id}/revoke")
+def revoke_bidder_pass(
+    pass_id: int,
+    request: Request,
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "tournament_admin", "auctioneer", "registration_manager", "operator")),
+    db: Session = Depends(get_db),
+):
+    org = resolve_user_organisation(db, current_user)
+    pass_row = db.query(TeamBidderPass).filter(TeamBidderPass.id == pass_id, TeamBidderPass.organisation_id == org.id).first()
+    if not pass_row:
+        raise HTTPException(status_code=404, detail="Bidder pass not found")
+    pass_row.status = "revoked"
+    pass_row.revoked_at = datetime.now(timezone.utc)
+    if pass_row.activated_user_id:
+        db.query(TeamBidder).filter(TeamBidder.team_id == pass_row.team_id, TeamBidder.user_id == pass_row.activated_user_id).update({"is_active": False})
+    log_audit(db, "bidder_pass.revoked", "team_bidder_pass", pass_row.id, user_id=current_user.id, tournament_id=pass_row.tournament_id, ip_address=get_client_ip(request), organisation_id=org.id)
+    db.commit()
+    return {"id": pass_row.id, "status": "revoked"}
+
+
+@router.get("/{team_id}/bidder-passes")
+def list_team_bidder_passes(
+    team_id: int,
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "tournament_admin", "auctioneer", "registration_manager", "operator")),
+    db: Session = Depends(get_db),
+):
+    org = resolve_user_organisation(db, current_user)
+    rows = db.query(TeamBidderPass).filter(TeamBidderPass.team_id == team_id, TeamBidderPass.organisation_id == org.id).order_by(TeamBidderPass.id.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "pass_code": r.pass_code,
+            "bidder_number": r.bidder_number,
+            "authorised_bidder_name": r.authorised_bidder_name,
+            "authorised_email": r.authorised_email,
+            "authorised_phone": r.authorised_phone,
+            "status": r.status,
+            "expires_at": r.expires_at.isoformat(),
+            "activated_at": r.activated_at.isoformat() if r.activated_at else None,
+            "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/{team_id}/bidder-passes", status_code=status.HTTP_201_CREATED)
+def issue_team_bidder_pass(
+    team_id: int,
+    payload: BidderPassCreateRequest,
+    request: Request,
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "tournament_admin", "auctioneer", "registration_manager", "operator")),
+    db: Session = Depends(get_db),
+):
+    org = resolve_user_organisation(db, current_user)
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    assert_tournament_in_org(db, team.tournament_id, org.id)
+    tournament = db.query(Tournament).filter(Tournament.id == team.tournament_id).first()
+
+    # Revoke any previously unactivated issued passes for the same email to keep one clean invite
+    db.query(TeamBidderPass).filter(
+        TeamBidderPass.team_id == team.id,
+        TeamBidderPass.authorised_email == payload.authorised_email.strip().lower(),
+        TeamBidderPass.status == "issued",
+    ).update({"status": "revoked", "revoked_at": datetime.now(timezone.utc)})
+
+    num = db.query(TeamBidderPass).filter(TeamBidderPass.team_id == team.id).count() + 1
+    pass_code = f"BP-{team.short_name[:4].upper()}-{team.id:02d}{num:02d}-{secrets.token_hex(2).upper()}"
+    activation_token = secrets.token_urlsafe(18)
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(hours=payload.expires_in_hours)
+
+    p = TeamBidderPass(
+        organisation_id=org.id,
+        tournament_id=team.tournament_id,
+        team_id=team.id,
+        pass_code=pass_code,
+        bidder_number=num,
+        authorised_bidder_name=payload.authorised_bidder_name.strip(),
+        authorised_email=payload.authorised_email.strip().lower(),
+        authorised_phone=payload.authorised_phone,
+        activation_token_hash=hash_token(activation_token),
+        status="issued",
+        expires_at=exp,
+        created_by_user_id=current_user.id,
+    )
+    db.add(p)
+    log_audit(db, "bidder_pass.issued", "team_bidder_pass", pass_code, user_id=current_user.id, tournament_id=team.tournament_id, ip_address=get_client_ip(request), organisation_id=org.id)
+    db.commit()
+    db.refresh(p)
+    # Never include passwords in printable pass metadata; activation_token is returned once to desk admin
+    return {
+        "id": p.id,
+        "pass_code": p.pass_code,
+        "bidder_number": p.bidder_number,
+        "team_name": team.name,
+        "tournament_name": tournament.name if tournament else "Tournament",
+        "authorised_bidder_name": p.authorised_bidder_name,
+        "authorised_email": p.authorised_email,
+        "status": p.status,
+        "expires_at": p.expires_at.isoformat(),
+        "activation_token": activation_token,
+        "instructions": "Visit Team Pass Activation, enter Pass Code + Activation Token, and set a personal bidder password.",
+    }
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def register_team_desk(
+    payload: TeamRegisterRequest,
+    request: Request,
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "tournament_admin", "auctioneer", "registration_manager", "operator")),
+    db: Session = Depends(get_db),
+):
+    org = resolve_user_organisation(db, current_user)
+    tournament = assert_tournament_in_org(db, payload.tournament_id, org.id)
+
+    if tournament.organisation_id is not None:
+        check_usage_limit(db, tournament.organisation_id, "teams_per_tournament", tournament_id=tournament.id, proposed_increment=1)
 
     dup = db.query(Team).filter(
         Team.tournament_id == payload.tournament_id,
@@ -182,7 +399,7 @@ def register_team(
     qr_path = generate_qr_code(f"TEAM|{team_code}|{payload.name}|{reg_code}", f"team_{team_code}")
 
     settings = db.query(AuctionSetting).filter(AuctionSetting.tournament_id == payload.tournament_id).first()
-    initial_purse = float(settings.initial_purse) if settings else 10000000.0
+    initial_purse = to_decimal(settings.initial_purse if settings else 10000000)
 
     team = Team(
         tournament_id=payload.tournament_id,
@@ -201,9 +418,9 @@ def register_team(
         representative_name=payload.representative_name,
         representative_phone=payload.representative_phone,
         qr_code_path=qr_path,
-        status="pending",
+        status="registered",
         initial_purse=initial_purse,
-        spent_purse=0,
+        spent_purse=to_decimal(0),
         remaining_purse=initial_purse,
         players_count=0,
     )
@@ -223,7 +440,7 @@ def register_team(
     log_audit(db, "team.registered", "team", team.id, user_id=owner_user_id, tournament_id=payload.tournament_id, ip_address=get_client_ip(request))
     db.commit()
     db.refresh(team)
-    return serialize_team(team, db)
+    return serialize_team(team, db, include_pii=True)
 
 
 @router.post("/{team_id}/decision")
@@ -231,13 +448,19 @@ def review_team(
     team_id: int,
     payload: ApprovalDecision,
     request: Request,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "registration_manager")),
     db: Session = Depends(get_db),
 ):
     team = db.query(Team).filter(Team.id == team_id).first()
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
+    org = resolve_user_organisation(db, current_user)
+    tourney = db.query(Tournament).filter(Tournament.id == team.tournament_id).first()
+    if tourney and tourney.organisation_id is not None and tourney.organisation_id != org.id:
+        raise HTTPException(status_code=403, detail="Cross-organisation access denied")
 
+    if payload.decision not in {"draft", "registered", "approved", "suspended", "rejected"}:
+        raise HTTPException(status_code=400, detail="Invalid team status")
     team.status = payload.decision
     team.rejection_reason = payload.reason if payload.decision == "rejected" else None
     team.reviewed_by = current_user.id
@@ -303,7 +526,7 @@ def review_team(
             f"<p>Your team <strong>{team.name}</strong> ({team.team_code}) has been <strong>{payload.decision}</strong>.</p>",
             db=db,
         )
-    return serialize_team(team, db)
+    return serialize_team(team, db, include_pii=True)
 
 
 @router.patch("/{team_id}")
@@ -325,7 +548,7 @@ def update_team(
         setattr(team, k, v)
     db.commit()
     db.refresh(team)
-    return serialize_team(team, db)
+    return serialize_team(team, db, include_pii=True)
 
 
 @router.post("/{team_id}/logo")
@@ -372,12 +595,13 @@ def nominate_bidder(
         while db.query(User).filter(User.username == uname).first():
             uname = f"{base_uname}{suffix}"
             suffix += 1
+        generated_pw = payload.password or secrets.token_urlsafe(24)
         bidder_user = User(
             email=payload.email.lower(),
             username=uname,
             full_name=payload.bidder_name,
             phone=payload.phone,
-            hashed_password=hash_password(payload.password or "Bidder@2026"),
+            hashed_password=hash_password(generated_pw),
             role_id=bidder_role.id,
             is_active=True,
             is_verified=True,

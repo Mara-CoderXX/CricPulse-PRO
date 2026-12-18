@@ -1,15 +1,17 @@
-from collections import defaultdict
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import authenticate_websocket, get_current_user_optional, require_roles
+from app.core.config import get_settings
 from app.core.database import SessionLocal, get_db
 from app.models.auction import TeamSquad
 from app.models.auth import User
 from app.models.match import BallEvent, Match, MatchInnings
 from app.models.player import Player
 from app.models.team import Team
+from app.models.tenant import Organisation
 from app.models.tournament import Tournament
 from app.schemas.schemas import (
     BallEventRequest,
@@ -18,23 +20,24 @@ from app.schemas.schemas import (
     StartSecondInningsRequest,
     TossStartRequest,
 )
+from app.services.entitlements import (
+    assert_tournament_in_org,
+    check_usage_limit,
+    evaluate_organisation_entitlements,
+    get_current_organisation,
+    require_feature,
+    resolve_user_organisation,
+)
+from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api/matches", tags=["Match Management & Commentary"])
 ws_router = APIRouter(tags=["Match WebSocket"])
-
-_match_ws_rooms: Dict[int, Set[WebSocket]] = defaultdict(set)
+settings = get_settings()
 
 
 async def broadcast_match_state(match_id: int, state: dict) -> None:
-    targets = list(_match_ws_rooms.get(match_id, set()))
-    dead: list[WebSocket] = []
-    for ws in targets:
-        try:
-            await ws.send_json({"event": "match.updated", "data": state})
-        except Exception:
-            dead.append(ws)
-    for ws in dead:
-        _match_ws_rooms[match_id].discard(ws)
+    await ws_manager.broadcast_room(f"match:{match_id}", "match.updated", state)
+    await ws_manager.broadcast_room(f"public_match:{match_id}", "match.updated", state)
 
 
 def _format_overs(balls: int) -> str:
@@ -149,6 +152,23 @@ def build_match_state(db: Session, match_id: int) -> dict:
             rem_runs = max(0, inn.target_runs - inn.runs)
             rrr = round(rem_runs / (rem_balls / 6), 2)
 
+        latest_ball = balls[-1] if balls else None
+        is_over_break = bool(inn.balls_bowled > 0 and inn.balls_bowled % 6 == 0 and not inn.is_completed)
+        current_over_num = inn.balls_bowled // 6 if not is_over_break else max(0, (inn.balls_bowled // 6) - 1)
+        this_over_balls = [
+            {
+                "id": b.id,
+                "over_label": f"{b.over_number}.{b.ball_number}",
+                "runs_off_bat": b.runs_off_bat,
+                "extra_type": b.extra_type,
+                "extra_runs": b.extra_runs,
+                "is_wicket": b.is_wicket,
+                "wicket_type": b.wicket_type,
+            }
+            for b in balls
+            if b.over_number == current_over_num
+        ]
+
         innings_out.append({
             "id": inn.id,
             "innings_number": inn.innings_number,
@@ -163,6 +183,18 @@ def build_match_state(db: Session, match_id: int) -> dict:
             "crr": crr,
             "rrr": rrr,
             "is_completed": inn.is_completed,
+            "is_over_break": is_over_break,
+            "this_over_balls": this_over_balls,
+            "last_ball": {
+                "id": latest_ball.id,
+                "over_label": f"{latest_ball.over_number}.{latest_ball.ball_number}",
+                "runs_off_bat": latest_ball.runs_off_bat,
+                "extra_type": latest_ball.extra_type,
+                "extra_runs": latest_ball.extra_runs,
+                "is_wicket": latest_ball.is_wicket,
+                "wicket_type": latest_ball.wicket_type,
+                "commentary_text": latest_ball.commentary_text,
+            } if latest_ball else None,
             "striker": player_card(inn.striker_player_id),
             "non_striker": player_card(inn.non_striker_player_id),
             "bowler": player_card(inn.bowler_player_id),
@@ -189,6 +221,8 @@ def build_match_state(db: Session, match_id: int) -> dict:
         "venue": m.venue,
         "overs_limit": m.overs_limit,
         "status": m.status,
+        "active_overlay": getattr(m, "active_overlay", "score_bug") or "score_bug",
+        "overlay_payload": getattr(m, "overlay_payload_json", {}) or {},
         "toss_winner_id": m.toss_winner_id,
         "toss_decision": m.toss_decision,
         "winner_team_id": m.winner_team_id,
@@ -241,10 +275,28 @@ def _generate_commentary(
 
 
 @router.get("")
-def list_matches(tournament_id: Optional[int] = None, db: Session = Depends(get_db)):
-    q = db.query(Match)
-    if tournament_id:
-        q = q.filter(Match.tournament_id == tournament_id)
+def list_matches(
+    tournament_id: Optional[int] = None,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Match).join(Tournament, Tournament.id == Match.tournament_id)
+    if current_user:
+        org = resolve_user_organisation(db, current_user)
+        ent = evaluate_organisation_entitlements(db, org.id)
+        if "live_scoring" not in ent.get("enabled_features", []):
+            raise HTTPException(
+                status_code=403,
+                detail="Match Management module is not enabled in your organisation's commercial package.",
+            )
+        q = q.filter(Tournament.organisation_id == org.id)
+        if tournament_id:
+            assert_tournament_in_org(db, tournament_id, org.id)
+            q = q.filter(Match.tournament_id == tournament_id)
+    else:
+        q = q.filter(Tournament.is_public == True)
+        if tournament_id:
+            q = q.filter(Match.tournament_id == tournament_id)
     matches = q.order_by(Match.id.desc()).all()
     return [build_match_state(db, m.id) for m in matches]
 
@@ -252,15 +304,17 @@ def list_matches(tournament_id: Optional[int] = None, db: Session = Depends(get_
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_match(
     payload: MatchCreateRequest,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "scorer", "tournament_admin")),
+    org: Organisation = Depends(get_current_organisation),
+    _ent: dict = Depends(require_feature("live_scoring")),
     db: Session = Depends(get_db),
 ):
     if payload.team_a_id == payload.team_b_id:
         raise HTTPException(status_code=400, detail="A team cannot play against itself")
-    t = db.query(Tournament).filter(Tournament.id == payload.tournament_id).first()
+    t = assert_tournament_in_org(db, payload.tournament_id, org.id)
     ta = db.query(Team).filter(Team.id == payload.team_a_id, Team.tournament_id == payload.tournament_id).first()
     tb = db.query(Team).filter(Team.id == payload.team_b_id, Team.tournament_id == payload.tournament_id).first()
-    if not t or not ta or not tb:
+    if not ta or not tb:
         raise HTTPException(status_code=404, detail="Tournament or teams not found")
 
     num = db.query(Match).filter(Match.tournament_id == payload.tournament_id).count() + 1
@@ -289,12 +343,16 @@ def get_match(match_id: int, db: Session = Depends(get_db)):
 async def toss_and_start_match(
     match_id: int,
     payload: TossStartRequest,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "scorer")),
+    org: Organisation = Depends(get_current_organisation),
+    _ent: dict = Depends(require_feature("live_scoring")),
     db: Session = Depends(get_db),
 ):
     m = db.query(Match).filter(Match.id == match_id).first()
     if not m:
         raise HTTPException(status_code=404, detail="Match not found")
+    assert_tournament_in_org(db, m.tournament_id, org.id)
+    check_usage_limit(db, org.id, "concurrent_matches", proposed_increment=1)
     if payload.toss_winner_id not in {m.team_a_id, m.team_b_id}:
         raise HTTPException(status_code=400, detail="Invalid toss winner")
 
@@ -329,12 +387,15 @@ async def toss_and_start_match(
 async def record_ball_event(
     match_id: int,
     payload: BallEventRequest,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "scorer")),
+    org: Organisation = Depends(get_current_organisation),
+    _ent: dict = Depends(require_feature("live_scoring")),
     db: Session = Depends(get_db),
 ):
     m = db.query(Match).filter(Match.id == match_id).first()
     if not m or m.status != "live":
         raise HTTPException(status_code=400, detail="Match is not currently live")
+    assert_tournament_in_org(db, m.tournament_id, org.id)
 
     inn = (
         db.query(MatchInnings)
@@ -533,10 +594,15 @@ async def start_second_innings(
 @router.post("/{match_id}/undo-ball")
 async def undo_last_ball(
     match_id: int,
-    current_user: User = Depends(require_roles("super_admin", "operator")),
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "operator", "scorer")),
+    org: Organisation = Depends(get_current_organisation),
+    _ent: dict = Depends(require_feature("live_scoring")),
     db: Session = Depends(get_db),
 ):
     m = db.query(Match).filter(Match.id == match_id).first()
+    if not m:
+        raise HTTPException(status_code=400, detail="Match not found")
+    assert_tournament_in_org(db, m.tournament_id, org.id)
     last_ball = (
         db.query(BallEvent)
         .filter(BallEvent.match_id == match_id, BallEvent.is_undone == False)
@@ -563,10 +629,76 @@ async def undo_last_ball(
     m.status = "live"
     m.winner_team_id = None
     m.result_summary = None
+    m.winner_team_id = None
     db.commit()
     state = build_match_state(db, match_id)
     await broadcast_match_state(match_id, state)
     return state
+
+
+class MatchOverlayRequest(BaseModel):
+    active_overlay: str = Field(..., pattern="^(score_bug|between_overs|scorecard|stinger|clean_feed)$")
+    sponsor_text: Optional[str] = Field(None, max_length=120)
+    custom_banner: Optional[str] = Field(None, max_length=160)
+
+
+@router.post("/{match_id}/overlay")
+async def set_match_broadcast_overlay(
+    match_id: int,
+    payload: MatchOverlayRequest,
+    current_user: User = Depends(require_roles("super_admin", "org_admin", "broadcast_operator", "operator")),
+    org: Organisation = Depends(get_current_organisation),
+    _ent: dict = Depends(require_feature("broadcast_studio")),
+    db: Session = Depends(get_db),
+):
+    m = db.query(Match).filter(Match.id == match_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Match not found")
+    assert_tournament_in_org(db, m.tournament_id, org.id)
+    m.active_overlay = payload.active_overlay
+    m.overlay_payload_json = {
+        "sponsor_text": payload.sponsor_text,
+        "custom_banner": payload.custom_banner,
+    }
+    db.commit()
+    state = build_match_state(db, match_id)
+    await broadcast_match_state(match_id, state)
+    return {"match_id": m.id, "active_overlay": m.active_overlay}
+
+
+@router.get("/tournament/{tournament_id}/squads")
+def get_clean_match_teams(
+    tournament_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """Return tournament teams and playing rosters cleanly without auction prices or purse telemetry."""
+    if current_user:
+        org = resolve_user_organisation(db, current_user)
+        assert_tournament_in_org(db, tournament_id, org.id)
+    else:
+        t = db.query(Tournament).filter(Tournament.id == tournament_id, Tournament.is_public == True).first()
+        if not t:
+            raise HTTPException(status_code=404, detail="Tournament not found")
+
+    teams = (
+        db.query(Team)
+        .filter(Team.tournament_id == tournament_id, Team.status == "approved")
+        .order_by(Team.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": t.id,
+            "name": t.name,
+            "short_name": t.short_name,
+            "logo_url": t.logo_url,
+            "primary_color": t.primary_color,
+            "city": t.city,
+            "roster": _team_roster(db, tournament_id, t.id),
+        }
+        for t in teams
+    ]
 
 
 @router.get("/tournament/{tournament_id}/points-table")
@@ -628,22 +760,52 @@ def get_points_table(tournament_id: int, db: Session = Depends(get_db)):
     return rows
 
 
-@ws_router.websocket("/ws/match/{match_id}")
-async def match_websocket(websocket: WebSocket, match_id: int):
-    await websocket.accept()
-    _match_ws_rooms[match_id].add(websocket)
-    db = SessionLocal()
+async def _run_match_ws_loop(websocket: WebSocket, match_id: int, channel: str) -> None:
     try:
-        state = build_match_state(db, match_id)
-    finally:
-        db.close()
-    await websocket.send_json({"event": "match.sync", "data": state})
+        db = SessionLocal()
+        try:
+            state = build_match_state(db, match_id)
+        finally:
+            db.close()
+    except HTTPException:
+        await websocket.close(code=4404, reason="Match not found")
+        return
+
+    accepted = await ws_manager.connect(match_id, websocket, channel=channel)
+    if not accepted:
+        await websocket.close(code=1013, reason="Room connection limit reached")
+        return
+
     try:
+        await websocket.send_json({"event": "match.sync", "data": state})
         while True:
             msg = await websocket.receive_text()
+            if len(msg.encode("utf-8")) > settings.MAX_WS_MESSAGE_BYTES:
+                await websocket.close(code=1009, reason="Message too large")
+                break
             if msg == "ping":
                 await websocket.send_text('{"event":"pong"}')
     except WebSocketDisconnect:
-        _match_ws_rooms[match_id].discard(websocket)
+        pass
     except Exception:
-        _match_ws_rooms[match_id].discard(websocket)
+        pass
+    finally:
+        await ws_manager.disconnect(match_id, websocket, channel=channel)
+
+
+@ws_router.websocket("/ws/match/{match_id}")
+async def match_websocket(websocket: WebSocket, match_id: int):
+    db = SessionLocal()
+    try:
+        user = authenticate_websocket(websocket, db)
+        if not user:
+            await websocket.close(code=4401, reason="Authentication required")
+            return
+    finally:
+        db.close()
+    await _run_match_ws_loop(websocket, match_id, channel="match")
+
+
+@ws_router.websocket("/ws/public/match/{match_id}")
+async def public_match_websocket(websocket: WebSocket, match_id: int):
+    await _run_match_ws_loop(websocket, match_id, channel="public_match")

@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   CheckCircle2,
   FastForward,
   Gavel,
+  Keyboard,
   Pause,
   Play,
   RotateCcw,
@@ -17,6 +19,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { useAuctionStore } from "@/stores/useAuctionStore";
+import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { useToastStore } from "@/stores/useToastStore";
 import { Button, Card, Select, StatusPill } from "@/components/ui/Primitives";
 import { CountdownRing, PlayerAvatar, TeamCrest } from "@/components/BroadcastCards";
@@ -30,19 +33,25 @@ import type { Tournament } from "@/types";
 
 export function AuctionOperatorPage() {
   const { push } = useToastStore();
-  const { state, connected, connect } = useAuctionStore();
+  const { hasFeature, entitlements } = useEntitlementStore();
+  const biddingEntitled = !entitlements || hasFeature("auction_engine");
+  const { state, connected, isStale, connect } = useAuctionStore();
   const [tournamentId, setTournamentId] = useState<number>(1);
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pendingFinalAction, setPendingFinalAction] = useState<"sold" | "unsold" | null>(null);
 
   const { data: tournaments = [] } = useQuery({
     queryKey: ["tournaments"],
     queryFn: () => apiFetch<Tournament[]>("/tournaments"),
+    enabled: biddingEntitled,
   });
 
   useEffect(() => {
-    connect(tournamentId);
-  }, [tournamentId, connect]);
+    if (biddingEntitled) {
+      connect(tournamentId);
+    }
+  }, [tournamentId, biddingEntitled, connect]);
 
   useEffect(() => {
     if (!selectedTeamId && state?.teams?.length) {
@@ -74,33 +83,80 @@ export function AuctionOperatorPage() {
   const player = state?.current_player;
   const waitingQueue = (state?.queue || []).filter((q) => q.status === "waiting");
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+        return;
+      }
+      if (e.key === "b" || e.key === "B") {
+        if (player && state?.status === "live" && selectedTeamId && !busyAction) {
+          e.preventDefault();
+          handleOperatorBid(selectedTeamId);
+        }
+      } else if (e.key === " ") {
+        if (state?.status === "live" || state?.status === "paused") {
+          e.preventDefault();
+          callAction(state.status === "live" ? "Pause" : "Resume", `/auction/${tournamentId}/${state.status === "live" ? "pause" : "resume"}`);
+        }
+      } else if (e.key === "Escape") {
+        setPendingFinalAction(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [player, state?.status, selectedTeamId, busyAction, tournamentId]);
+
+  if (!biddingEntitled) {
+    return (
+      <Card className="mx-auto max-w-xl p-8 text-center space-y-3">
+        <Gavel className="h-8 w-8 mx-auto text-amber-500" />
+        <h1 className="font-display text-xl font-bold text-theme-primary">Bidding Module Not Enabled</h1>
+        <p className="text-xs text-theme-muted">
+          {entitlements?.unavailable_features?.auction_engine?.upgrade_suggestion ||
+            "Your organisation's active commercial package does not include Player Auction & Bidding. Enable Bidding Studio or Auction Engine via Seller Control Centre."}
+        </p>
+      </Card>
+    );
+  }
+
   return (
-    <div className="w-full flex-1 min-h-[calc(100vh-6.5rem)] flex flex-col justify-between gap-4">
+    <div className="w-full flex-1 flex flex-col justify-between gap-4">
+      {isStale && (
+        <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 px-4 py-2 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+            Live connection experienced a sequence gap or disconnect — state is being resynchronised from server.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => connect(tournamentId)}>
+            Resync State
+          </Button>
+        </div>
+      )}
       {/* Top Status Bar */}
       <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Gavel className="h-5 w-5 text-amber-500" />
-          <span className="font-display text-xl font-bold uppercase tracking-wider text-theme-primary">
+        <div className="flex flex-wrap items-center gap-3">
+          <Gavel className="h-5 w-5 text-amber-500 shrink-0" />
+          <span className="font-display text-xl font-bold text-theme-primary">
             Live Auction Console
           </span>
           <StatusPill status={state?.status || "idle"} />
           <span className="inline-flex items-center gap-1.5 text-xs">
             {connected ? (
-              <span className="text-emerald-500 flex items-center gap-1"><Wifi className="h-3.5 w-3.5" /> Live Sync</span>
+              <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1"><Wifi className="h-3.5 w-3.5" /> Live Sync</span>
             ) : (
-              <span className="text-amber-500 flex items-center gap-1"><WifiOff className="h-3.5 w-3.5" /> Reconnecting</span>
+              <span className="text-amber-600 dark:text-amber-400 flex items-center gap-1"><WifiOff className="h-3.5 w-3.5" /> Reconnecting</span>
             )}
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <span className="text-theme-muted">
-            Sold: <strong className="font-mono text-amber-500">{state?.stats.sold_count ?? 0}</strong> ·
-            Unsold: <strong className="font-mono text-rose-500">{state?.stats.unsold_count ?? 0}</strong> ·
-            Queue: <strong className="font-mono text-sky-500">{waitingQueue.length}</strong>
+        <div className="flex flex-wrap items-center gap-3 text-xs w-full sm:w-auto justify-between sm:justify-end">
+          <span className="text-theme-muted font-medium">
+            Sold: <strong className="font-mono text-amber-600 dark:text-amber-400">{state?.stats.sold_count ?? 0}</strong> ·
+            Unsold: <strong className="font-mono text-rose-600 dark:text-rose-400">{state?.stats.unsold_count ?? 0}</strong> ·
+            Queue: <strong className="font-mono text-sky-600 dark:text-sky-400">{waitingQueue.length}</strong>
           </span>
           <Select
-            className="h-8 w-52 text-xs"
+            className="h-9 w-full sm:w-52 text-xs"
             value={tournamentId}
             onChange={(e) => setTournamentId(Number(e.target.value))}
           >
@@ -302,7 +358,20 @@ export function AuctionOperatorPage() {
               {(state?.teams || []).map((t) => {
                 const isHolding = state?.current_bidder_team?.id === t.id;
                 const canAfford = t.remaining_purse >= (state?.next_bid_amount ?? 0);
-                return (
+                if (!biddingEntitled) {
+    return (
+      <Card className="mx-auto max-w-xl p-8 text-center space-y-3">
+        <Gavel className="h-8 w-8 mx-auto text-amber-500" />
+        <h1 className="font-display text-xl font-bold text-theme-primary">Bidding Module Not Enabled</h1>
+        <p className="text-xs text-theme-muted">
+          {entitlements?.unavailable_features?.auction_engine?.upgrade_suggestion ||
+            "Your organisation's active commercial package does not include Player Auction & Bidding. Enable Bidding Studio or Auction Engine via Seller Control Centre."}
+        </p>
+      </Card>
+    );
+  }
+
+  return (
                   <div
                     key={t.id}
                     onClick={() => setSelectedTeamId(t.id)}
@@ -388,23 +457,47 @@ export function AuctionOperatorPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="gold"
-              size="lg"
-              disabled={!player || !state?.current_bidder_team || !!busyAction}
-              onClick={() => callAction("SOLD", `/auction/${tournamentId}/sold`)}
-            >
-              <CheckCircle2 className="h-5 w-5" /> DECLARE SOLD
-            </Button>
+            {pendingFinalAction ? (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/60 bg-amber-500/15 px-3 py-1.5 text-xs">
+                <span className="font-bold text-amber-200">
+                  Confirm {pendingFinalAction.toUpperCase()} for {player?.full_name}?
+                </span>
+                <Button
+                  size="sm"
+                  variant={pendingFinalAction === "sold" ? "gold" : "danger"}
+                  onClick={async () => {
+                    const act = pendingFinalAction;
+                    setPendingFinalAction(null);
+                    await callAction(act.toUpperCase(), `/auction/${tournamentId}/${act}`);
+                  }}
+                >
+                  Confirm
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setPendingFinalAction(null)}>
+                  Cancel (Esc)
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Button
+                  variant="gold"
+                  size="lg"
+                  disabled={!player || !state?.current_bidder_team || !!busyAction}
+                  onClick={() => setPendingFinalAction("sold")}
+                >
+                  <CheckCircle2 className="h-5 w-5" /> DECLARE SOLD
+                </Button>
 
-            <Button
-              variant="danger"
-              size="lg"
-              disabled={!player || !!busyAction}
-              onClick={() => callAction("UNSOLD", `/auction/${tournamentId}/unsold`)}
-            >
-              <XCircle className="h-5 w-5" /> MARK UNSOLD
-            </Button>
+                <Button
+                  variant="danger"
+                  size="lg"
+                  disabled={!player || !!busyAction}
+                  onClick={() => setPendingFinalAction("unsold")}
+                >
+                  <XCircle className="h-5 w-5" /> MARK UNSOLD
+                </Button>
+              </>
+            )}
 
             <Button variant="outline" size="lg" disabled={!!busyAction} onClick={() => callAction("Undo", `/auction/${tournamentId}/undo`)}>
               <RotateCcw className="h-4 w-4" /> Undo
@@ -414,6 +507,9 @@ export function AuctionOperatorPage() {
               {player ? <SkipForward className="h-4 w-4" /> : <FastForward className="h-4 w-4" />} Next Player
             </Button>
           </div>
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-[11px] text-theme-muted">
+          <Keyboard className="h-3.5 w-3.5" /> Shortcuts: <code>B</code> Place Quick Bid · <code>Space</code> Pause/Resume · <code>Esc</code> Cancel Confirmation
         </div>
       </Card>
     </div>

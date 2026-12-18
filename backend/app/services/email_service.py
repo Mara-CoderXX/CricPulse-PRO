@@ -111,7 +111,7 @@ def send_license_receipt_email(
 ) -> dict:
     html = f"""
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#0a1128;color:#f8fafc;padding:28px;border-radius:14px;border:1px solid #0284c7;">
-      <h2 style="color:#facc15;margin-top:0;">Satuu Bidder Pro Commercial License Activated</h2>
+      <h2 style="color:#facc15;margin-top:0;">CricPulse Commercial License Activated</h2>
       <p>Hi <strong>{buyer_name}</strong>,</p>
       <p>Thank you for purchasing <strong>{plan_name}</strong> for <strong>{organization}</strong>.</p>
       <div style="background:#0f172a;padding:16px;border-radius:10px;border:1px solid #38bdf8;margin:18px 0;">
@@ -119,7 +119,7 @@ def send_license_receipt_email(
         <div style="font-size:22px;font-weight:bold;color:#38bdf8;font-family:monospace;margin-top:4px;">{license_key}</div>
         <div style="font-size:13px;color:#cbd5e1;margin-top:6px;">Amount Paid: ₹{int(amount_inr):,}</div>
       </div>
-      <p>Activate inside <strong>Super Admin → Subscription</strong> or download your deployment kit from the Seller Store.</p>
+      <p>Activate inside <strong>Administration → Subscription</strong> or download your deployment kit from the Seller Store.</p>
     </div>
     """
-    return send_transactional_email(to_email, f"Your Satuu Bidder Pro License Key: {license_key}", html, db=db)
+    return send_transactional_email(to_email, f"Your CricPulse License Key: {license_key}", html, db=db)
