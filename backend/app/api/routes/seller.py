@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, Dict, List, Optional
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from pydantic import BaseModel, Field
@@ -43,6 +43,12 @@ from app.models.commercial import (
 from app.models.seller import GlobalConfig, SalesInquiry, SellerAdmin, SellerAuditLog, SellerSession
 from app.models.system import AuditLog
 from app.models.tenant import Organisation, OrganisationMember, OrganisationSetting
+from app.services.email_service import (
+    get_email_transport_status,
+    send_customer_welcome_email,
+    send_transactional_email,
+    snapshot_email_config,
+)
 from app.services.entitlements import evaluate_organisation_entitlements
 from app.services.feature_registry import validate_feature_dependencies
 
@@ -596,6 +602,7 @@ def list_customers(
 def create_customer(
     payload: CustomerCreateRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     seller: SellerAdmin = Depends(get_current_seller),
     db: Session = Depends(get_db),
 ):
@@ -668,6 +675,18 @@ def create_customer(
         ip_address=get_client_ip(request),
     )
     db.commit()
+    email_cfg = snapshot_email_config(db)
+    background_tasks.add_task(
+        send_customer_welcome_email,
+        admin_user.email,
+        admin_user.full_name,
+        org.name,
+        admin_user.username,
+        ed.name,
+        sub_status,
+        settings.APP_PUBLIC_URL,
+        email_cfg,
+    )
     return {"id": org.id, "slug": org.slug, "admin_username": admin_user.username}
 
 
@@ -1105,6 +1124,29 @@ def list_sales_inquiries(seller: SellerAdmin = Depends(get_current_seller), db: 
     }
 
 
+class SellerTestEmailRequest(BaseModel):
+    to_email: str = Field(..., min_length=4, max_length=255)
+
+
+@router.get("/email-status")
+def seller_email_status(seller: SellerAdmin = Depends(get_current_seller), db: Session = Depends(get_db)):
+    return get_email_transport_status(db)
+
+
+@router.post("/email-status/test")
+def seller_send_test_email(
+    payload: SellerTestEmailRequest,
+    seller: SellerAdmin = Depends(get_current_seller),
+    db: Session = Depends(get_db),
+):
+    return send_transactional_email(
+        payload.to_email.strip().lower(),
+        "CricPulse Seller · Transactional Email Test",
+        "<p>Your CricPulse Seller &amp; Platform email transport is active and reachable.</p>",
+        db=db,
+    )
+
+
 @router.patch("/inquiries/{inquiry_id}")
 def update_sales_inquiry_status(
     inquiry_id: int,
@@ -1476,6 +1518,29 @@ def list_sales_inquiries(seller: SellerAdmin = Depends(get_current_seller), db: 
             for r in rows
         ],
     }
+
+
+class SellerTestEmailRequest(BaseModel):
+    to_email: str = Field(..., min_length=4, max_length=255)
+
+
+@router.get("/email-status")
+def seller_email_status(seller: SellerAdmin = Depends(get_current_seller), db: Session = Depends(get_db)):
+    return get_email_transport_status(db)
+
+
+@router.post("/email-status/test")
+def seller_send_test_email(
+    payload: SellerTestEmailRequest,
+    seller: SellerAdmin = Depends(get_current_seller),
+    db: Session = Depends(get_db),
+):
+    return send_transactional_email(
+        payload.to_email.strip().lower(),
+        "CricPulse Seller · Transactional Email Test",
+        "<p>Your CricPulse Seller &amp; Platform email transport is active and reachable.</p>",
+        db=db,
+    )
 
 
 @router.patch("/inquiries/{inquiry_id}")

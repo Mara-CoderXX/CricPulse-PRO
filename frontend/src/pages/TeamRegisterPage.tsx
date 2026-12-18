@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { KeyRound, Shield } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/useAuthStore";
@@ -10,13 +10,26 @@ export function TeamRegisterPage() {
   const { push } = useToastStore();
   const { fetchMe } = useAuthStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [form, setForm] = useState({
-    pass_code: "",
-    activation_token: "",
+    pass_code: searchParams.get("pass_code") || "",
+    activation_token: searchParams.get("activation_token") || "",
     password: "",
   });
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const code = searchParams.get("pass_code");
+    const tok = searchParams.get("activation_token");
+    if (code || tok) {
+      setForm((prev) => ({
+        ...prev,
+        pass_code: code ?? prev.pass_code,
+        activation_token: tok ?? prev.activation_token,
+      }));
+    }
+  }, [searchParams]);
 
   const handleActivate = async (e: React.FormEvent) => {
     e.preventDefault();

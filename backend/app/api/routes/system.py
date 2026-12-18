@@ -16,9 +16,7 @@ from app.models.auth import User
 from app.models.system import SystemConfig
 from app.schemas.schemas import IntegrationSettingsUpdate, TestEmailRequest
 from app.services.email_service import (
-    get_config_value,
-    get_recent_email_logs,
-    is_resend_configured,
+    get_email_transport_status,
     send_transactional_email,
 )
 from app.services.utils import log_audit
@@ -174,11 +172,7 @@ def get_integrations_status(
     current_user: User = Depends(require_roles("super_admin", "org_admin", "operator")),
     db: Session = Depends(get_db),
 ):
-    return {
-        "resend_configured": is_resend_configured(db),
-        "email_from": get_config_value(db, "email_from", settings.EMAIL_FROM),
-        "recent_emails": get_recent_email_logs(),
-    }
+    return get_email_transport_status(db)
 
 
 @router.post("/integrations")

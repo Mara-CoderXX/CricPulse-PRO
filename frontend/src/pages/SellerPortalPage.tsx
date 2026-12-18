@@ -88,6 +88,14 @@ export function SellerPortalPage() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [platformSnapshots, setPlatformSnapshots] = useState<any[]>([]);
   const [inquiries, setInquiries] = useState<{ new_count: number; items: any[] }>({ new_count: 0, items: [] });
+  const [emailStatus, setEmailStatus] = useState<{
+    transport_mode?: string;
+    resend_configured?: boolean;
+    smtp_configured?: boolean;
+    email_from?: string;
+    recent_emails?: any[];
+  } | null>(null);
+  const [testEmailTo, setTestEmailTo] = useState("");
   const [snapName, setSnapName] = useState("");
 
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauth_uri: string; qr_data_uri?: string } | null>(null);
@@ -165,7 +173,7 @@ export function SellerPortalPage() {
 
   const loadAll = async (tok: string) => {
     try {
-      const [me, ov, custs, eds, feats, ads, gc, logs, snaps, inqs] = await Promise.all([
+      const [me, ov, custs, eds, feats, ads, gc, logs, snaps, inqs, eml] = await Promise.all([
         sellerFetch("/auth/me", tok),
         sellerFetch("/overview", tok),
         sellerFetch(`/customers?search=${encodeURIComponent(custSearch)}&edition_code=${encodeURIComponent(custEditionFilter)}&status_filter=${encodeURIComponent(custStatusFilter)}`, tok),
@@ -176,6 +184,7 @@ export function SellerPortalPage() {
         sellerFetch("/audit-logs", tok),
         sellerFetch("/snapshots", tok).catch(() => []),
         sellerFetch("/inquiries", tok).catch(() => ({ new_count: 0, items: [] })),
+        sellerFetch("/email-status", tok).catch(() => null),
       ]);
       setSellerUser(me);
       setOverview(ov);
@@ -187,6 +196,7 @@ export function SellerPortalPage() {
       setAuditLogs(logs);
       setPlatformSnapshots(snaps || []);
       setInquiries(inqs || { new_count: 0, items: [] });
+      setEmailStatus(eml);
     } catch (err: any) {
       if (err.status === 401 || err.status === 403) {
         window.localStorage?.removeItem("cricpulse_seller_token");
@@ -1291,6 +1301,60 @@ export function SellerPortalPage() {
                             </Button>
                           )}
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card className="p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-theme-primary">Transactional Email Transport</h3>
+                    <div className="text-xs text-theme-muted mt-0.5">
+                      Active Mode: <strong className="uppercase text-sky-500">{emailStatus?.transport_mode || "local_log"}</strong> · Sender:{" "}
+                      <span className="font-mono">{emailStatus?.email_from || "default"}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      className="w-56"
+                      placeholder="Test recipient email"
+                      type="email"
+                      value={testEmailTo}
+                      onChange={(e) => setTestEmailTo(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        if (!testEmailTo.trim()) return;
+                        try {
+                          const res = await sellerFetch("/email-status/test", token, {
+                            method: "POST",
+                            body: JSON.stringify({ to_email: testEmailTo.trim() }),
+                          });
+                          push({
+                            title: `Email ${res.status || "dispatched"} (${res.mode})`,
+                            description: res.detail || `Sent to ${testEmailTo.trim()}`,
+                            variant: res.status === "failed" ? "error" : "success",
+                          });
+                          loadAll(token);
+                        } catch (err: any) {
+                          push({ title: "Email test failed", description: err.message, variant: "error" });
+                        }
+                      }}
+                    >
+                      Send Test Email
+                    </Button>
+                  </div>
+                </div>
+                {(emailStatus?.recent_emails?.length ?? 0) > 0 && (
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                    {(emailStatus?.recent_emails || []).slice(0, 8).map((m: any, idx: number) => (
+                      <div key={idx} className="surface-inset rounded-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <span className="truncate font-medium text-theme-primary">{m.subject} → {m.to}</span>
+                        <span className="font-mono text-[11px] uppercase text-theme-muted">{m.mode} · {m.status}</span>
                       </div>
                     ))}
                   </div>
