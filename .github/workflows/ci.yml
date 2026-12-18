@@ -1,6 +1,7 @@
 name: CricPulse CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, staging, dev]
   pull_request:
