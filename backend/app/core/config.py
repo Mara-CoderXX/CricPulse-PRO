@@ -63,9 +63,15 @@ class Settings(BaseSettings):
     MAX_BROADCAST_CHUNK_BYTES: int = 2 * 1024 * 1024  # 2 MB per chunk
     ALLOW_PRIVATE_RTMP_TARGETS: bool = False
 
-    # Resend Transactional Email Integration (Customer League Notifications)
+    # Transactional Email Integrations (Resend API and/or Standard SMTP)
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "CricPulse Pro <onboarding@resend.dev>"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_USE_TLS: bool = True
+    SELLER_ALERT_EMAIL: str = ""
 
     # Remote Seller / License Server URL (optional for standalone LAN)
     LICENSE_SERVER_URL: str = "http://127.0.0.1:8100"

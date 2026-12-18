@@ -1,17 +1,20 @@
+from datetime import datetime, timedelta, timezone
 import secrets
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_user, require_roles
+from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import ROLE_DEFINITIONS, hash_password
-from app.models.auth import Role, User
+from app.core.security import ROLE_DEFINITIONS, hash_password, hash_token
+from app.models.auth import PasswordResetToken, Role, User
 from app.models.commercial import Addon, Edition
 from app.models.tenant import OnboardingProgress, Organisation, OrganisationMember, OrganisationSetting, UserPreference
 from app.models.tournament import AuctionSetting, Tournament
+from app.services.email_service import send_staff_invite_email, snapshot_email_config
 from app.services.entitlements import check_usage_limit, evaluate_organisation_entitlements, get_current_organisation
 from app.services.utils import log_audit
 
@@ -182,6 +185,7 @@ def autosave_onboarding_step(
 def complete_onboarding(
     payload: OnboardingCompleteRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_roles("super_admin", "org_admin", "tournament_admin", "operator")),
     db: Session = Depends(get_db),
 ):
@@ -245,6 +249,7 @@ def complete_onboarding(
         )
 
     invited_results = []
+    pending_invite_emails = []
     for inv in payload.invites:
         role_obj = db.query(Role).filter(Role.name == inv.role_name).first() or db.query(Role).filter(Role.name == "viewer").first()
         email_clean = inv.email.strip().lower()
@@ -274,6 +279,16 @@ def complete_onboarding(
             db.add(new_u)
             db.flush()
             db.add(OrganisationMember(organisation_id=org.id, user_id=new_u.id, role_id=role_obj.id, is_default=True, is_active=True))
+            invite_tok = secrets.token_urlsafe(32)
+            db.add(
+                PasswordResetToken(
+                    user_id=new_u.id,
+                    token=None,
+                    token_hash=hash_token(invite_tok),
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+                )
+            )
+            pending_invite_emails.append((email_clean, new_u.full_name, org.name, role_obj.display_name, uname, invite_tok))
             invited_results.append({"email": email_clean, "username": uname, "status": "invited", "role": role_obj.name})
 
     prog.current_step = 8
@@ -296,6 +311,21 @@ def complete_onboarding(
         organisation_id=org.id,
     )
     db.commit()
+    if pending_invite_emails:
+        app_url = get_settings().APP_PUBLIC_URL
+        email_cfg = snapshot_email_config(db)
+        for em, fn, oname, rdisplay, uname, tok in pending_invite_emails:
+            background_tasks.add_task(
+                send_staff_invite_email,
+                em,
+                fn,
+                oname,
+                rdisplay,
+                uname,
+                tok,
+                app_url,
+                email_cfg,
+            )
     return {
         "onboarding_completed": True,
         "interface_mode": payload.interface_mode,

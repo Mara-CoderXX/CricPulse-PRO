@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { KeyRound, LogIn, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -156,12 +156,22 @@ export function LoginPage() {
 }
 
 export function ForgotPasswordPage() {
+  const [searchParams] = useSearchParams();
+  const initialToken = searchParams.get("token") || "";
   const [email, setEmail] = useState("");
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(initialToken);
   const [newPassword, setNewPassword] = useState("");
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2>(initialToken ? 2 : 1);
   const { push } = useToastStore();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const qTok = searchParams.get("token");
+    if (qTok) {
+      setToken(qTok);
+      setStep(2);
+    }
+  }, [searchParams]);
 
   const requestReset = async (e: React.FormEvent) => {
     e.preventDefault();

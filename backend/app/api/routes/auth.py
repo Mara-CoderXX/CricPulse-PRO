@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import secrets
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 import jwt
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
@@ -38,6 +38,7 @@ from app.schemas.schemas import (
     UserOut,
     UserRegister,
 )
+from app.services.email_service import send_password_reset_email, snapshot_email_config
 from app.services.utils import log_audit
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -416,7 +417,12 @@ def change_my_password(
 
 
 @router.post("/password-reset/request")
-def request_password_reset(payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)):
+def request_password_reset(
+    payload: PasswordResetRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     ip = get_client_ip(request)
     email_clean = payload.email.strip().lower()
     check_rate_limit(f"pwreset_req:{ip}", settings.RATE_LIMIT_RESET_PER_MIN, 60)
@@ -436,6 +442,16 @@ def request_password_reset(payload: PasswordResetRequest, request: Request, db: 
     db.add(reset_entry)
     log_audit(db, "auth.password_reset_requested", "user", user.id, user_id=user.id, ip_address=ip)
     db.commit()
+
+    email_cfg = snapshot_email_config(db)
+    background_tasks.add_task(
+        send_password_reset_email,
+        user.email,
+        user.full_name,
+        token_str,
+        settings.APP_PUBLIC_URL,
+        email_cfg,
+    )
 
     resp: dict = {
         "message": "If an account exists for that email, password reset instructions have been issued.",

@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TeamDashboardPage } from "@/pages/TeamDashboardPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
+import { ForgotPasswordPage } from "@/pages/AuthPages";
+import { TeamRegisterPage } from "@/pages/TeamRegisterPage";
 import { SellerPortalPage } from "@/pages/SellerPortalPage";
 import { BuyersPage } from "@/pages/BuyersPage";
 import { Layout } from "@/components/Layout";
@@ -509,5 +511,28 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
     await waitFor(() => {
       expect(screen.getByAltText(/TOTP MFA QR Code/i)).toBeInTheDocument();
     });
+  });
+
+  it("prefills password reset and bidder pass activation tokens from email URL query parameters", () => {
+    const { unmount } = render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter initialEntries={["/forgot-password?token=email-tok-999"]}>
+          <ForgotPasswordPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByPlaceholderText(/Reset Token/i)).toHaveValue("email-tok-999");
+    expect(screen.getByRole("button", { name: /Confirm Password Reset/i })).toBeInTheDocument();
+    unmount();
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter initialEntries={["/register/team?pass_code=BP-DT-01&activation_token=act-tok-777"]}>
+          <TeamRegisterPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByDisplayValue("BP-DT-01")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("act-tok-777")).toBeInTheDocument();
   });
 });

@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
 import secrets
 from typing import Optional
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_user, get_current_user_optional, require_roles
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, hash_token
 from app.models.auth import Role, User, UserSession
@@ -20,7 +21,7 @@ from app.schemas.schemas import (
     TeamRegisterRequest,
     TeamUpdateRequest,
 )
-from app.services.email_service import send_transactional_email
+from app.services.email_service import send_bidder_pass_email, send_transactional_email, snapshot_email_config
 from app.services.entitlements import assert_tournament_in_org, check_usage_limit, resolve_user_organisation
 from app.services.utils import create_notification, generate_qr_code, log_audit, save_uploaded_file, to_decimal
 
@@ -285,6 +286,7 @@ def issue_team_bidder_pass(
     team_id: int,
     payload: BidderPassCreateRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_roles("super_admin", "org_admin", "tournament_admin", "auctioneer", "registration_manager", "operator")),
     db: Session = Depends(get_db),
 ):
@@ -326,6 +328,20 @@ def issue_team_bidder_pass(
     log_audit(db, "bidder_pass.issued", "team_bidder_pass", pass_code, user_id=current_user.id, tournament_id=team.tournament_id, ip_address=get_client_ip(request), organisation_id=org.id)
     db.commit()
     db.refresh(p)
+    email_cfg = snapshot_email_config(db)
+    background_tasks.add_task(
+        send_bidder_pass_email,
+        p.authorised_email,
+        p.authorised_bidder_name,
+        team.name,
+        tournament.name if tournament else "Tournament",
+        pass_code,
+        activation_token,
+        p.bidder_number,
+        p.expires_at.isoformat(),
+        get_settings().APP_PUBLIC_URL,
+        email_cfg,
+    )
     # Never include passwords in printable pass metadata; activation_token is returned once to desk admin
     return {
         "id": p.id,

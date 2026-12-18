@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Optional
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
@@ -14,9 +14,10 @@ from app.models.commercial import Addon, AddonFeature, Edition, EditionFeature, 
 from app.models.match import BallEvent, Match, MatchInnings
 from app.models.operations import Sponsor, SponsorPlacement, TournamentFinancialEntry
 from app.models.player import Player
-from app.models.seller import SalesInquiry
+from app.models.seller import SalesInquiry, SellerAdmin
 from app.models.team import Team
 from app.models.tournament import Tournament
+from app.services.email_service import send_sales_inquiry_emails, snapshot_email_config
 from app.services.entitlements import (
     assert_tournament_in_org,
     evaluate_organisation_entitlements,
@@ -101,7 +102,12 @@ def get_public_buyers_catalogue(db: Session = Depends(get_db)):
 
 
 @router.post("/public/sales-inquiry", status_code=201)
-def submit_sales_inquiry(payload: SalesInquiryRequest, request: Request, db: Session = Depends(get_db)):
+def submit_sales_inquiry(
+    payload: SalesInquiryRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     ip = get_client_ip(request)
     rate_limiter.check(f"sales_inquiry:{ip}", 10, 60)
     ref = f"INQ-{uuid.uuid4().hex[:8].upper()}"
@@ -129,6 +135,22 @@ def submit_sales_inquiry(payload: SalesInquiryRequest, request: Request, db: Ses
         ip_address=ip,
     )
     db.commit()
+    seller_emails = [
+        s.email for s in db.query(SellerAdmin).filter(SellerAdmin.is_active == True).all() if s.email
+    ]
+    email_cfg = snapshot_email_config(db)
+    background_tasks.add_task(
+        send_sales_inquiry_emails,
+        payload.email,
+        payload.full_name,
+        ref,
+        payload.organisation_name,
+        payload.organisation_type,
+        payload.interested_package,
+        payload.notes,
+        seller_emails,
+        email_cfg,
+    )
     return {
         "reference_id": ref,
         "status": "received",
