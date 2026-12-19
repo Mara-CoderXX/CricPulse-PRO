@@ -87,6 +87,25 @@ class Settings(BaseSettings):
             return self.GOOGLE_OAUTH_REDIRECT_URI.strip()
         return f"{self.APP_PUBLIC_URL.rstrip('/')}/api/auth/oauth/google/callback"
 
+    # Payment Gateways (Razorpay & Stripe)
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+
+    @property
+    def razorpay_configured(self) -> bool:
+        return bool(self.RAZORPAY_KEY_ID.strip() and self.RAZORPAY_KEY_SECRET.strip())
+
+    @property
+    def stripe_configured(self) -> bool:
+        return bool(self.STRIPE_SECRET_KEY.strip())
+
+    @property
+    def any_payment_gateway_configured(self) -> bool:
+        return self.razorpay_configured or self.stripe_configured
+
     # Remote Seller / License Server URL (optional for standalone LAN)
     LICENSE_SERVER_URL: str = "http://127.0.0.1:8100"
 

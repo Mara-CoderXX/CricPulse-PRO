@@ -27,7 +27,7 @@ def test_production_secret_and_demo_seeding_validation(monkeypatch):
             AUTO_SEED_DEMO=True,
         ).validate_production_security()
 
-    ok_prod = Settings(ENVIRONMENT="production", SECRET_KEY="x" * 48)
+    ok_prod = Settings(_env_file=None, ENVIRONMENT="production", SECRET_KEY="x" * 48)
     assert ok_prod.AUTO_SEED_DEMO is False
     ok_prod.validate_production_security()
 

@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Award,
   CheckCircle2,
+  CreditCard,
   Gavel,
   Layers,
   MonitorPlay,
@@ -13,7 +14,9 @@ import {
   Trophy,
   Undo2,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "@/lib/api";
+import { openRazorpayCheckout } from "@/lib/razorpay";
 import { formatINR } from "@/lib/utils";
 import { useToastStore } from "@/stores/useToastStore";
 import { Badge, Button, Card, Input, Select } from "@/components/ui/Primitives";
@@ -55,10 +58,46 @@ const FAQS = [
 
 export function BuyersPage() {
   const { push } = useToastStore();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: catalogue, isLoading } = useQuery({
     queryKey: ["buyers-public-catalogue"],
     queryFn: () => apiFetch<any>("/public/catalogue"),
   });
+  const { data: paymentCfg } = useQuery({
+    queryKey: ["payments-config"],
+    queryFn: () => apiFetch<any>("/payments/config"),
+  });
+  const [checkoutPkg, setCheckoutPkg] = useState<any | null>(null);
+  const [checkoutCycle, setCheckoutCycle] = useState<"monthly" | "annual">("monthly");
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [provisionedReceipt, setProvisionedReceipt] = useState<any | null>(null);
+
+  React.useEffect(() => {
+    const pStatus = searchParams.get("payment_status");
+    const prov = searchParams.get("provider");
+    const txn = searchParams.get("txn");
+    const sessId = searchParams.get("session_id");
+    if (pStatus === "success" && prov === "stripe" && txn) {
+      apiFetch("/payments/checkout/verify", {
+        method: "POST",
+        body: JSON.stringify({ transaction_uid: txn, provider: "stripe", stripe_session_id: sessId }),
+      })
+        .then((res) => {
+          setProvisionedReceipt(res);
+          push({ title: "Workspace Activated!", description: `Transaction ${res.transaction_uid} verified.`, variant: "success" });
+        })
+        .catch((err: any) => {
+          push({ title: "Payment Verification Failed", description: err.message, variant: "error" });
+        })
+        .finally(() => {
+          searchParams.delete("payment_status");
+          searchParams.delete("provider");
+          searchParams.delete("txn");
+          searchParams.delete("session_id");
+          setSearchParams(searchParams, { replace: true });
+        });
+    }
+  }, [searchParams]);
 
   // 100% Isolated Client-Side Sandbox State (never mutates customer DB!)
   const [demoTab, setDemoTab] = useState<"auction" | "qr_desk" | "match" | "broadcast" | "modes">("auction");
@@ -181,6 +220,61 @@ export function BuyersPage() {
       push({ title: "Request Received", description: `Reference: ${res.reference_id}`, variant: "success" });
     } catch (err: any) {
       push({ title: "Submission Failed", description: err.message, variant: "error" });
+    }
+  };
+
+  const startOnlineCheckout = async (provider: "razorpay" | "stripe") => {
+    if (!checkoutPkg) return;
+    if (!inquiry.full_name.trim() || !inquiry.email.trim() || !inquiry.organisation_name.trim()) {
+      push({ title: "Details Required", description: "Fill your Name, Email, and Organisation Name below first.", variant: "error" });
+      return;
+    }
+    setCheckoutBusy(true);
+    try {
+      const order = await apiFetch<any>("/payments/public/checkout/create", {
+        method: "POST",
+        body: JSON.stringify({
+          buyer_name: inquiry.full_name.trim(),
+          buyer_email: inquiry.email.trim(),
+          organisation_name: inquiry.organisation_name.trim(),
+          org_type: inquiry.organisation_type || "local_organiser",
+          edition_code: checkoutPkg.code,
+          billing_cycle: checkoutCycle,
+          provider,
+        }),
+      });
+      if (provider === "stripe" && order.checkout_url) {
+        window.location.href = order.checkout_url;
+        return;
+      }
+      if (provider === "razorpay") {
+        await openRazorpayCheckout({
+          keyId: order.razorpay_key_id,
+          orderId: order.razorpay_order_id,
+          amountPaise: order.amount_paise,
+          description: `${checkoutPkg.name} (${checkoutCycle})`,
+          prefillName: inquiry.full_name,
+          prefillEmail: inquiry.email,
+          onSuccess: async (rzpPayload) => {
+            const verified = await apiFetch<any>("/payments/checkout/verify", {
+              method: "POST",
+              body: JSON.stringify({
+                transaction_uid: order.transaction_uid,
+                provider: "razorpay",
+                ...rzpPayload,
+              }),
+            });
+            setProvisionedReceipt(verified);
+            setCheckoutPkg(null);
+            push({ title: "Payment Verified & Org Activated!", variant: "success" });
+          },
+          onError: (msg) => push({ title: "Checkout Notice", description: msg, variant: "info" }),
+        });
+      }
+    } catch (err: any) {
+      push({ title: "Checkout Failed", description: err.message, variant: "error" });
+    } finally {
+      setCheckoutBusy(false);
     }
   };
 
@@ -607,15 +701,31 @@ export function BuyersPage() {
                         <span className="text-xs text-theme-muted">+{ed.feature_keys.length - 5} more</span>
                       )}
                     </div>
-                    <a
-                      href="#contact-sales"
-                      onClick={() => setInquiry((prev) => ({ ...prev, interested_package: ed.code }))}
-                      className="block"
-                    >
-                      <Button size="sm" variant="outline" className="w-full">
-                        {ed.trial_enabled && ed.trial_days > 0 ? `Request ${ed.trial_days}d Trial / Quote` : "Select Package"}
-                      </Button>
-                    </a>
+                    <div className="space-y-2">
+                      <a
+                        href="#contact-sales"
+                        onClick={() => setInquiry((prev) => ({ ...prev, interested_package: ed.code }))}
+                        className="block"
+                      >
+                        <Button size="sm" variant="outline" className="w-full">
+                          {ed.trial_enabled && ed.trial_days > 0 ? `Request ${ed.trial_days}d Trial / Quote` : "Select Package"}
+                        </Button>
+                      </a>
+                      {paymentCfg?.any_gateway_enabled && (ed.monthly_price_inr > 0 || ed.annual_price_inr > 0) && (
+                        <Button
+                          size="sm"
+                          variant="gold"
+                          className="w-full"
+                          onClick={() => {
+                            setCheckoutPkg(ed);
+                            setInquiry((prev) => ({ ...prev, interested_package: ed.code }));
+                            document.getElementById("contact-sales")?.scrollIntoView({ behavior: "smooth" });
+                          }}
+                        >
+                          <CreditCard className="h-3.5 w-3.5" /> Pay &amp; Activate Now
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </Card>
               ))}
@@ -654,8 +764,55 @@ export function BuyersPage() {
         </div>
       </section>
 
-      {/* 7. CONTACT & TRIAL ACTIVATION REQUEST */}
-      <section id="contact-sales">
+      {/* 7. CONTACT, CHECKOUT & TRIAL ACTIVATION REQUEST */}
+      <section id="contact-sales" className="space-y-4">
+        {provisionedReceipt && (
+          <Card className="p-5 border-emerald-500/40 bg-emerald-500/15 text-xs text-emerald-700 dark:text-emerald-300 space-y-1">
+            <div className="font-bold text-sm">Workspace Activated — {provisionedReceipt.created_org_name || provisionedReceipt.item_name}</div>
+            <div>
+              Transaction: <strong className="font-mono">{provisionedReceipt.transaction_uid}</strong> · Username:{" "}
+              <code className="font-mono">{provisionedReceipt.created_org_admin_username || "Check email"}</code>
+            </div>
+            <div>We have emailed your setup link to {provisionedReceipt.buyer_email}.</div>
+          </Card>
+        )}
+
+        {checkoutPkg && paymentCfg?.any_gateway_enabled && (
+          <Card className="p-5 border-amber-500/40 bg-amber-500/10 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-bold text-theme-primary flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-amber-500" /> Instant Checkout: {checkoutPkg.name}
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant={checkoutCycle === "monthly" ? "primary" : "outline"} onClick={() => setCheckoutCycle("monthly")}>
+                  Monthly ({formatINR(checkoutPkg.monthly_price_inr)})
+                </Button>
+                {checkoutPkg.annual_price_inr > 0 && (
+                  <Button size="sm" variant={checkoutCycle === "annual" ? "primary" : "outline"} onClick={() => setCheckoutCycle("annual")}>
+                    Annual ({formatINR(checkoutPkg.annual_price_inr)})
+                  </Button>
+                )}
+              </div>
+            </div>
+            <p className="text-xs text-theme-secondary">
+              Enter your Name, Email, and Organisation Name below, then choose a configured payment gateway:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {paymentCfg.razorpay_enabled && (
+                <Button size="sm" variant="gold" disabled={checkoutBusy} onClick={() => startOnlineCheckout("razorpay")}>
+                  Pay via Razorpay
+                </Button>
+              )}
+              {paymentCfg.stripe_enabled && (
+                <Button size="sm" variant="primary" disabled={checkoutBusy} onClick={() => startOnlineCheckout("stripe")}>
+                  Pay via Stripe
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setCheckoutPkg(null)}>Cancel</Button>
+            </div>
+          </Card>
+        )}
+
         <Card className="p-6 space-y-4">
           <h2 className="font-display text-xl font-bold text-theme-primary">Request Activation, Trial Provisioning, or Quotation</h2>
           {inquiryRef ? (

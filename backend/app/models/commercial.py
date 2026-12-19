@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Column,
     DateTime,
@@ -162,3 +163,34 @@ class UsageCounter(Base):
     metric_key = Column(String(60), nullable=False, index=True)
     current_value = Column(Integer, nullable=False, default=0)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class PaymentTransaction(Base):
+    __tablename__ = "payment_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    transaction_uid = Column(String(64), unique=True, nullable=False, index=True)
+    organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    purchase_type = Column(String(30), nullable=False, default="edition")  # edition, addon, renewal
+    edition_id = Column(Integer, ForeignKey("editions.id", ondelete="SET NULL"), nullable=True)
+    addon_id = Column(Integer, ForeignKey("addons.id", ondelete="SET NULL"), nullable=True)
+    billing_cycle = Column(String(30), nullable=False, default="monthly")  # monthly, annual, one_time
+    provider = Column(String(30), nullable=False, default="razorpay")  # razorpay, stripe, manual
+    currency = Column(String(10), nullable=False, default="INR")
+    amount_paise = Column(BigInteger, nullable=False, default=0)
+    provider_order_id = Column(String(120), nullable=True, index=True)
+    provider_payment_id = Column(String(120), unique=True, nullable=True, index=True)
+    provider_signature = Column(String(256), nullable=True)
+    status = Column(String(30), nullable=False, default="created", index=True)  # created, paid, failed, refunded
+    buyer_name = Column(String(150), nullable=True)
+    buyer_email = Column(String(255), nullable=True)
+    organisation_name = Column(String(200), nullable=True)
+    org_type = Column(String(60), nullable=True)
+    metadata_json = Column(JSON, nullable=False, default=dict)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    edition = relationship("Edition")
+    addon = relationship("Addon")
