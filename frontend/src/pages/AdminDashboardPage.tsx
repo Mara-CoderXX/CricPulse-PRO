@@ -310,20 +310,24 @@ export function AdminDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {subStatus && (
-            <button
-              onClick={() => setTab(user?.role_name === "super_admin" ? "billing" : "overview")}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                subStatus.has_active_subscription
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                  : "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300"
-              }`}
-            >
-              {subStatus.has_active_subscription
-                ? `Plan: ${subStatus.license.plan_name} (${subStatus.license.days_remaining}d)`
-                : "No Active Subscription"}
-            </button>
-          )}
+          {subStatus && (() => {
+            const ent = subStatus.entitlements;
+            const activeSub = ent ? Boolean(ent.is_active) : Boolean(subStatus.has_active_subscription);
+            const planLabel = ent?.edition?.name || subStatus.license?.plan_name || "Active Plan";
+            const daysLeft = ent?.days_remaining ?? subStatus.license?.days_remaining ?? 0;
+            return (
+              <button
+                onClick={() => setTab(user?.role_name === "super_admin" ? "billing" : "overview")}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  activeSub
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                    : "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300"
+                }`}
+              >
+                {activeSub ? `Plan: ${planLabel} (${daysLeft}d)` : "No Active Subscription"}
+              </button>
+            );
+          })()}
           <Select className="w-full sm:w-60" value={tId} onChange={(e) => setSelectedTournamentId(Number(e.target.value))}>
             {tournaments.map((t) => (
               <option key={t.id} value={t.id}>
@@ -914,29 +918,45 @@ export function AdminDashboardPage() {
               </h2>
             </div>
 
-            {subStatus?.has_active_subscription && subStatus.license ? (
+            {(subStatus?.entitlements?.is_active || subStatus?.has_active_subscription) ? (
               <div className="surface-inset rounded-xl p-4 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span className="text-theme-muted">Plan Name</span>
-                  <strong className="text-theme-primary">{subStatus.license.plan_name}</strong>
+                  <strong className="text-theme-primary">
+                    {subStatus?.entitlements?.edition?.name || subStatus?.license?.plan_name || "Active Plan"}
+                  </strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-theme-muted">License Key</span>
-                  <span className="font-mono font-bold text-sky-500">{subStatus.license.license_key}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-theme-muted">Organization</span>
-                  <span className="text-theme-primary">{subStatus.license.organization_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-theme-muted">Remembered User</span>
-                  <span className="text-emerald-500 font-semibold">
-                    {subStatus.remembered_user?.full_name || subStatus.license.buyer_name}
+                  <span className="text-theme-muted">Status</span>
+                  <span className="uppercase font-semibold text-emerald-500">
+                    {subStatus?.entitlements?.subscription_status || subStatus?.license?.status || "active"}
                   </span>
                 </div>
+                {subStatus?.license?.license_key && (
+                  <div className="flex justify-between">
+                    <span className="text-theme-muted">License Key</span>
+                    <span className="font-mono font-bold text-sky-500">{subStatus.license.license_key}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-theme-muted">Organization</span>
+                  <span className="text-theme-primary">
+                    {subStatus?.entitlements?.organisation_name || subStatus?.license?.organization_name}
+                  </span>
+                </div>
+                {(subStatus?.remembered_user?.full_name || subStatus?.license?.buyer_name) && (
+                  <div className="flex justify-between">
+                    <span className="text-theme-muted">Remembered User</span>
+                    <span className="text-emerald-500 font-semibold">
+                      {subStatus.remembered_user?.full_name || subStatus.license?.buyer_name}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-theme-muted">Expires In</span>
-                  <span className="font-mono text-amber-500 font-bold">{subStatus.license.days_remaining} days</span>
+                  <span className="font-mono text-amber-500 font-bold">
+                    {subStatus?.entitlements?.days_remaining ?? subStatus?.license?.days_remaining ?? 0} days
+                  </span>
                 </div>
               </div>
             ) : (

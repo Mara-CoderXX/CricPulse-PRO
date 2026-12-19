@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TeamDashboardPage } from "@/pages/TeamDashboardPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
+import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
 import { ForgotPasswordPage, LoginPage } from "@/pages/AuthPages";
 import { TeamRegisterPage } from "@/pages/TeamRegisterPage";
 import { SellerPortalPage } from "@/pages/SellerPortalPage";
@@ -723,5 +724,57 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
     expect(screen.getByPlaceholderText("admin@club.in")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Organisation Name")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pay via Razorpay/i })).toBeInTheDocument();
+  });
+
+  it("displays authoritative OrganisationSubscription edition and days_remaining in Super Admin header", async () => {
+    useAuthStore.setState({
+      token: "admin-tok",
+      user: {
+        id: 1,
+        email: "super@cricpulse.local",
+        username: "superadmin",
+        full_name: "Super Admin",
+        role_name: "super_admin",
+        role_display_name: "Super Admin",
+        permissions: ["*"],
+        is_active: true,
+        is_verified: true,
+        organisation_id: 1,
+        organisation_name: "CricPulse League",
+        interface_mode: "professional",
+        onboarding_completed: true,
+        created_at: new Date().toISOString(),
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/subscriptions/status")) {
+          return new Response(
+            JSON.stringify({
+              has_active_subscription: true,
+              license: { plan_name: "District & City Pro", days_remaining: 178, license_key: "CRIC-OLD", organization_name: "CricPulse" },
+              entitlements: { is_active: true, edition: { code: "league", name: "CricPulse League" }, days_remaining: 30, subscription_status: "active", organisation_name: "CricPulse League" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <AdminDashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Plan: CricPulse League \(30d\)/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/178d/i)).not.toBeInTheDocument();
   });
 });

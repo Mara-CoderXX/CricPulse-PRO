@@ -153,8 +153,9 @@ def get_subscription_status(
         }
     plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == lic.plan_id).first()
     owner = db.query(User).filter(User.id == lic.activated_by_user_id).first() if lic.activated_by_user_id else None
+    is_active = bool(ent["is_active"]) if ent is not None else True
     return {
-        "has_active_subscription": True,
+        "has_active_subscription": is_active,
         "license": _serialize_license(lic, plan),
         "remembered_user": {
             "id": owner.id,
