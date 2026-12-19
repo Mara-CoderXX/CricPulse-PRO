@@ -48,16 +48,25 @@ export function SettingsPage() {
     return isAdmin ? "basic" : "profile";
   });
 
+  const selectTab = (nextTab: "profile" | "basic" | "advanced" | "snapshots" | "billing" | "factory") => {
+    setTab(nextTab);
+    setSearchParams({ tab: nextTab }, { replace: true });
+  };
+
   useEffect(() => {
     const reqTab = searchParams.get("tab");
-    if (reqTab === "billing" && isOrgAdmin && tab !== "billing") {
+    if (reqTab === "billing" && isOrgAdmin) {
       setTab("billing");
-    } else if (reqTab === "factory" && isOrgAdmin && tab !== "factory") {
+    } else if (reqTab === "factory" && isOrgAdmin) {
       setTab("factory");
-    } else if (!isAdmin && tab !== "profile") {
+    } else if ((reqTab === "basic" || reqTab === "advanced" || reqTab === "snapshots") && isAdmin) {
+      setTab(reqTab);
+    } else if (reqTab === "profile") {
+      setTab("profile");
+    } else if (!isAdmin) {
       setTab("profile");
     }
-  }, [isAdmin, isOrgAdmin, searchParams, tab]);
+  }, [isAdmin, isOrgAdmin, searchParams]);
 
   const { data: settingsData, refetch: refetchSettings } = useQuery({
     queryKey: ["customer-settings"],
@@ -663,28 +672,28 @@ export function SettingsPage() {
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[var(--border-color)] pb-2">
-        <Button size="sm" variant={tab === "profile" ? "primary" : "ghost"} onClick={() => setTab("profile")}>
+        <Button size="sm" variant={tab === "profile" ? "primary" : "ghost"} onClick={() => selectTab("profile")}>
           <UserIcon className="h-3.5 w-3.5" /> My Profile &amp; Security
         </Button>
         {isAdmin && (
           <>
-            <Button size="sm" variant={tab === "basic" ? "primary" : "ghost"} onClick={() => setTab("basic")}>
+            <Button size="sm" variant={tab === "basic" ? "primary" : "ghost"} onClick={() => selectTab("basic")}>
               Basic Settings
             </Button>
-            <Button size="sm" variant={tab === "advanced" ? "primary" : "ghost"} onClick={() => setTab("advanced")}>
+            <Button size="sm" variant={tab === "advanced" ? "primary" : "ghost"} onClick={() => selectTab("advanced")}>
               Advanced Settings
             </Button>
-            <Button size="sm" variant={tab === "snapshots" ? "primary" : "ghost"} onClick={() => setTab("snapshots")}>
+            <Button size="sm" variant={tab === "snapshots" ? "primary" : "ghost"} onClick={() => selectTab("snapshots")}>
               <Archive className="h-3.5 w-3.5" /> Configuration Snapshots
             </Button>
           </>
         )}
         {isOrgAdmin && (
           <>
-            <Button size="sm" variant={tab === "billing" ? "primary" : "ghost"} onClick={() => setTab("billing")}>
+            <Button size="sm" variant={tab === "billing" ? "primary" : "ghost"} onClick={() => selectTab("billing")}>
               <CreditCard className="h-3.5 w-3.5" /> Billing &amp; Plan
             </Button>
-            <Button size="sm" variant={tab === "factory" ? "primary" : "ghost"} onClick={() => setTab("factory")}>
+            <Button size="sm" variant={tab === "factory" ? "primary" : "ghost"} onClick={() => selectTab("factory")}>
               <Lock className="h-3.5 w-3.5" /> Customer Factory Settings
             </Button>
           </>

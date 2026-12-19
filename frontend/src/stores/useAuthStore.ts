@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, getAuthToken } from "@/lib/api";
 import type { User } from "@/types";
 
 interface AuthState {
@@ -46,18 +46,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   fetchMe: async () => {
-    const token = get().token;
+    const token = get().token || getAuthToken();
     if (!token) return;
     set({ isLoading: true });
     try {
       const user = await apiFetch<User>("/auth/me");
+      const latestToken = getAuthToken() || token;
       localStorage.setItem("cricpulse_user", JSON.stringify(user));
-      set({ user, isLoading: false });
-    } catch {
-      localStorage.removeItem("cricpulse_token");
-      localStorage.removeItem("cricpulse_refresh_token");
-      localStorage.removeItem("cricpulse_user");
-      set({ token: null, user: null, isLoading: false });
+      set({ token: latestToken, user, isLoading: false });
+    } catch (err: any) {
+      if (err instanceof ApiError && err.status === 401) {
+        localStorage.removeItem("cricpulse_token");
+        localStorage.removeItem("cricpulse_refresh_token");
+        localStorage.removeItem("cricpulse_user");
+        set({ token: null, user: null, isLoading: false });
+      } else {
+        set({ isLoading: false });
+      }
     }
   },
 
@@ -89,3 +94,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return perms.includes("*") || perms.includes(perm);
   },
 }));
+
+if (typeof window !== "undefined") {
+  window.addEventListener("cricpulse:auth-refreshed", ((evt: CustomEvent) => {
+    const data = evt.detail;
+    if (data?.access_token && data?.user) {
+      useAuthStore.setState({ token: data.access_token, user: data.user });
+    }
+  }) as EventListener);
+}

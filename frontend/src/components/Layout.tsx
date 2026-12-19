@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
@@ -68,6 +69,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     enabled: !!user,
     refetchInterval: 15000,
   });
+
+  const { tournamentId: activeTournamentId } = useActiveTournament(!!user);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -174,10 +177,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
         },
         { to: "/bidding/teams", label: "Team & Pass Desk", icon: Shield, show: isBiddingStaff && biddingEntitled },
         {
-          to: "/display/1",
+          to: activeTournamentId ? `/display/${activeTournamentId}` : "/admin",
           label: "Projector",
           icon: MonitorPlay,
-          show: canControlBroadcast && (broadcastEntitled || biddingEntitled),
+          show: canControlBroadcast && (broadcastEntitled || biddingEntitled) && !!activeTournamentId,
         },
       ].filter((x) => x.show)
     : inMatchWorkspace
@@ -461,15 +464,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       >
                         <Settings className="h-3.5 w-3.5 text-sky-500" /> {isAdminOrOp ? "Settings & Snapshots" : "My Profile & Password"}
                       </Link>
-                      <Link
-                        to="/tournament/1"
-                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-theme-primary hover:bg-sky-500/10"
-                      >
-                        <Globe className="h-3.5 w-3.5 text-emerald-500" /> Public Tournament Page
-                      </Link>
-                      {canControlBroadcast && (broadcastEntitled || biddingEntitled) && (
+                      {activeTournamentId && (
                         <Link
-                          to="/display/1"
+                          to={`/tournament/${activeTournamentId}`}
+                          className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-theme-primary hover:bg-sky-500/10"
+                        >
+                          <Globe className="h-3.5 w-3.5 text-emerald-500" /> Public Tournament Page
+                        </Link>
+                      )}
+                      {canControlBroadcast && (broadcastEntitled || biddingEntitled) && activeTournamentId && (
+                        <Link
+                          to={`/display/${activeTournamentId}`}
                           className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-theme-primary hover:bg-sky-500/10"
                         >
                           <MonitorPlay className="h-3.5 w-3.5 text-amber-500" /> Projector Display

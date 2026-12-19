@@ -2,14 +2,15 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Copy, Printer, QrCode, Search, Users } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { formatINR } from "@/lib/utils";
 import { useToastStore } from "@/stores/useToastStore";
 import { ActionMenu, Badge, Button, Card, ConfirmDialog, Input, Select, StatusPill } from "@/components/ui/Primitives";
-import type { Player, Tournament } from "@/types";
+import type { Player } from "@/types";
 
 export function PlayerRegistrationDeskPage() {
   const { push } = useToastStore();
-  const [tournamentId, setTournamentId] = useState(1);
+  const { tournaments, tournamentId, setTournamentId } = useActiveTournament();
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
 
@@ -21,19 +22,16 @@ export function PlayerRegistrationDeskPage() {
 
   const [revokeLinkId, setRevokeLinkId] = useState<number | null>(null);
 
-  const { data: tournaments = [] } = useQuery({
-    queryKey: ["tournaments"],
-    queryFn: () => apiFetch<Tournament[]>("/tournaments"),
-  });
-
   const { data: stats, refetch: refetchStats } = useQuery({
     queryKey: ["player-reg-stats", tournamentId],
     queryFn: () => apiFetch<any>(`/players/registration-stats?tournament_id=${tournamentId}`),
+    enabled: !!tournamentId,
   });
 
   const { data: links = [], refetch: refetchLinks } = useQuery({
     queryKey: ["player-reg-links", tournamentId],
     queryFn: () => apiFetch<any[]>(`/players/registration-links?tournament_id=${tournamentId}`),
+    enabled: !!tournamentId,
   });
 
   const { data: players = [], refetch: refetchPlayers } = useQuery({
@@ -42,6 +40,7 @@ export function PlayerRegistrationDeskPage() {
       apiFetch<Player[]>(
         `/players?tournament_id=${tournamentId}&status_filter=${encodeURIComponent(statusFilter)}&search=${encodeURIComponent(search)}`
       ),
+    enabled: !!tournamentId,
   });
 
   const createQrLink = async (e: React.FormEvent) => {
@@ -88,7 +87,7 @@ export function PlayerRegistrationDeskPage() {
             Generate expiring QR self-registration passes, review duplicates, and approve verified players for the auction pool.
           </p>
         </div>
-        <Select className="w-60 h-9 text-xs" value={tournamentId} onChange={(e) => setTournamentId(Number(e.target.value))}>
+        <Select className="w-60 h-9 text-xs" value={tournamentId ?? ""} onChange={(e) => setTournamentId(Number(e.target.value))}>
           {tournaments.map((t) => (
             <option key={t.id} value={t.id}>{t.name}</option>
           ))}

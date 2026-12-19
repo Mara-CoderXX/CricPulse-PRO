@@ -103,32 +103,43 @@ export async function apiFetch<T = any>(
   return (await res.text()) as unknown as T;
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
 async function tryRefreshToken(): Promise<boolean> {
-  try {
-    const refreshTok = window.localStorage?.getItem("cricpulse_refresh_token");
-    const csrf = getCookieValue("cricpulse_csrf");
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (csrf) headers["X-CSRF-Token"] = csrf;
-    if (!refreshTok && !csrf) return false;
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
-      method: "POST",
-      headers,
-      credentials: "include",
-      body: JSON.stringify(refreshTok ? { refresh_token: refreshTok } : {}),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    if (data.access_token) {
-      window.localStorage?.setItem("cricpulse_token", data.access_token);
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const refreshTok = window.localStorage?.getItem("cricpulse_refresh_token");
+      const csrf = getCookieValue("cricpulse_csrf");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (csrf) headers["X-CSRF-Token"] = csrf;
+      if (!refreshTok && !csrf) return false;
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify(refreshTok ? { refresh_token: refreshTok } : {}),
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.access_token) {
+        window.localStorage?.setItem("cricpulse_token", data.access_token);
+      }
+      if (data.refresh_token) {
+        window.localStorage?.setItem("cricpulse_refresh_token", data.refresh_token);
+      }
+      if (data.user) {
+        window.localStorage?.setItem("cricpulse_user", JSON.stringify(data.user));
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("cricpulse:auth-refreshed", { detail: data }));
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
     }
-    if (data.refresh_token) {
-      window.localStorage?.setItem("cricpulse_refresh_token", data.refresh_token);
-    }
-    if (data.user) {
-      window.localStorage?.setItem("cricpulse_user", JSON.stringify(data.user));
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  })();
+  return refreshInFlight;
 }

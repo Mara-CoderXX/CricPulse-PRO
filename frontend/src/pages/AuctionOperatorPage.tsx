@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { formatINR } from "@/lib/utils";
 import { useAuctionStore } from "@/stores/useAuctionStore";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
@@ -29,26 +30,20 @@ import {
   StadiumLightSweep,
   UnsoldStampGraphic,
 } from "@/components/MotionScenes";
-import type { Tournament } from "@/types";
 
 export function AuctionOperatorPage() {
   const { push } = useToastStore();
   const { hasFeature, entitlements } = useEntitlementStore();
   const biddingEntitled = !entitlements || hasFeature("auction_engine");
   const { state, connected, isStale, connect } = useAuctionStore();
-  const [tournamentId, setTournamentId] = useState<number>(1);
+  const { tournaments, tournamentId, setTournamentId, isLoading: tournamentsLoading } =
+    useActiveTournament(biddingEntitled);
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [pendingFinalAction, setPendingFinalAction] = useState<"sold" | "unsold" | null>(null);
 
-  const { data: tournaments = [] } = useQuery({
-    queryKey: ["tournaments"],
-    queryFn: () => apiFetch<Tournament[]>("/tournaments"),
-    enabled: biddingEntitled,
-  });
-
   useEffect(() => {
-    if (biddingEntitled) {
+    if (biddingEntitled && tournamentId !== null) {
       connect(tournamentId);
     }
   }, [tournamentId, biddingEntitled, connect]);
@@ -119,6 +114,18 @@ export function AuctionOperatorPage() {
     );
   }
 
+  if (!tournamentsLoading && tournamentId === null) {
+    return (
+      <Card className="mx-auto max-w-xl p-8 text-center space-y-3">
+        <Gavel className="h-8 w-8 mx-auto text-sky-500" />
+        <h1 className="font-display text-xl font-bold text-theme-primary">No Tournament Ready Yet</h1>
+        <p className="text-xs text-theme-muted">
+          Create your organisation&apos;s first tournament in Setup / Admin or the Onboarding Wizard to open the Auction Console.
+        </p>
+      </Card>
+    );
+  }
+
   return (
     <div className="w-full flex-1 flex flex-col justify-between gap-4">
       {isStale && (
@@ -127,7 +134,7 @@ export function AuctionOperatorPage() {
             <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
             Live connection experienced a sequence gap or disconnect — state is being resynchronised from server.
           </span>
-          <Button size="sm" variant="outline" onClick={() => connect(tournamentId)}>
+          <Button size="sm" variant="outline" onClick={() => tournamentId !== null && connect(tournamentId)}>
             Resync State
           </Button>
         </div>
@@ -151,13 +158,13 @@ export function AuctionOperatorPage() {
 
         <div className="flex flex-wrap items-center gap-3 text-xs w-full sm:w-auto justify-between sm:justify-end">
           <span className="text-theme-muted font-medium">
-            Sold: <strong className="font-mono text-amber-600 dark:text-amber-400">{state?.stats.sold_count ?? 0}</strong> ·
-            Unsold: <strong className="font-mono text-rose-600 dark:text-rose-400">{state?.stats.unsold_count ?? 0}</strong> ·
+            Sold: <strong className="font-mono text-amber-600 dark:text-amber-400">{state?.stats?.sold_count ?? 0}</strong> ·
+            Unsold: <strong className="font-mono text-rose-600 dark:text-rose-400">{state?.stats?.unsold_count ?? 0}</strong> ·
             Queue: <strong className="font-mono text-sky-600 dark:text-sky-400">{waitingQueue.length}</strong>
           </span>
           <Select
             className="h-9 w-full sm:w-52 text-xs"
-            value={tournamentId}
+            value={tournamentId ?? ""}
             onChange={(e) => setTournamentId(Number(e.target.value))}
           >
             {tournaments.map((t) => (

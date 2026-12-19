@@ -49,7 +49,7 @@ export function LiveHubPage() {
   });
 
   const activeTournament = tournaments[0];
-  const tId = activeTournament?.id ?? 1;
+  const tId = activeTournament?.id ?? null;
 
   useEffect(() => {
     if (activeTournament?.id && effectiveHub === "bidding") {
@@ -60,13 +60,13 @@ export function LiveHubPage() {
   const { data: matches = [] } = useQuery({
     queryKey: ["livehub-matches", tId],
     queryFn: () => apiFetch<any[]>(`/matches?tournament_id=${tId}`),
-    enabled: effectiveHub === "matches" && matchEntitled,
+    enabled: effectiveHub === "matches" && matchEntitled && !!tId,
   });
 
   const { data: pointsTable = [] } = useQuery({
     queryKey: ["livehub-points", tId],
     queryFn: () => apiFetch<any[]>(`/matches/tournament/${tId}/points-table`),
-    enabled: effectiveHub === "matches" && matchEntitled,
+    enabled: effectiveHub === "matches" && matchEntitled && !!tId,
   });
 
   return (
@@ -115,19 +115,19 @@ export function LiveHubPage() {
                 </div>
               )}
 
-              {effectiveHub === "bidding" ? (
+              {effectiveHub === "bidding" && tId ? (
                 <Link to={`/display/${tId}`}>
                   <Button variant="gold" size="sm">
                     <MonitorPlay className="h-4 w-4" /> Open Projector Display
                   </Button>
                 </Link>
-              ) : (
+              ) : effectiveHub === "matches" ? (
                 <Link to="/matches">
                   <Button variant="success" size="sm">
                     <Trophy className="h-4 w-4" /> Open Match Centre
                   </Button>
                 </Link>
-              )}
+              ) : null}
 
               {!user ? (
                 <Link to="/buyers">
@@ -148,7 +148,9 @@ export function LiveHubPage() {
                       ? "/team"
                       : user.role_name === "player"
                       ? "/player"
-                      : "/tournament/1"
+                      : tId
+                      ? `/tournament/${tId}`
+                      : "/buyers"
                   }
                 >
                   <Button variant="primary" size="sm">

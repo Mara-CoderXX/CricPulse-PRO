@@ -130,9 +130,14 @@ export const useAuctionStore = create<AuctionStore>((set, get) => ({
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (evt) => {
         clearTimers();
-        set({ connected: false, isStale: true });
+        const isAuthOrAccessFatal = evt?.code === 4401 || evt?.code === 4403 || evt?.code === 4404;
+        set({ connected: false, isStale: !isAuthOrAccessFatal });
+        if (isAuthOrAccessFatal) {
+          activeTournamentId = null;
+          return;
+        }
         if (activeTournamentId === tournamentId) {
           const delay = Math.min(1000 * Math.pow(1.5, reconnectAttempts), 8000);
           reconnectAttempts += 1;
@@ -141,7 +146,9 @@ export const useAuctionStore = create<AuctionStore>((set, get) => ({
       };
 
       ws.onerror = () => {
-        ws.close();
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
       };
     };
 

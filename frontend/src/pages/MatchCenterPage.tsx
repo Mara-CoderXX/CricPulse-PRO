@@ -13,11 +13,11 @@ import {
   Trophy,
 } from "lucide-react";
 import { apiFetch, getAuthToken } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { getWsUrl } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useToastStore } from "@/stores/useToastStore";
 import { Button, Card, Input, Select, StatusPill } from "@/components/ui/Primitives";
-import type { Team, Tournament } from "@/types";
 
 export function MatchCenterPage() {
   const { user, hasRole } = useAuthStore();
@@ -25,7 +25,7 @@ export function MatchCenterPage() {
   const canOperate = hasRole("super_admin", "operator");
 
   const [tab, setTab] = useState<"scorer" | "fixtures" | "squads" | "points">("scorer");
-  const [tournamentId, setTournamentId] = useState(1);
+  const { tournaments, tournamentId, setTournamentId } = useActiveTournament();
   const [selectedMatchId, setSelectedMatchId] = useState<number | null>(null);
 
   // Fixture creation form
@@ -57,19 +57,16 @@ export function MatchCenterPage() {
   const [newBatsmanId, setNewBatsmanId] = useState(0);
   const [nextBowlerId, setNextBowlerId] = useState(0);
 
-  const { data: tournaments = [] } = useQuery({
-    queryKey: ["tournaments"],
-    queryFn: () => apiFetch<Tournament[]>("/tournaments"),
-  });
-
   const { data: teams = [] } = useQuery({
     queryKey: ["match-squads", tournamentId],
     queryFn: () => apiFetch<any[]>(`/matches/tournament/${tournamentId}/squads`),
+    enabled: !!tournamentId,
   });
 
   const { data: matches = [], refetch: refetchMatches } = useQuery({
     queryKey: ["matches", tournamentId],
     queryFn: () => apiFetch<any[]>(`/matches?tournament_id=${tournamentId}`),
+    enabled: !!tournamentId,
   });
 
   const activeMatchId = selectedMatchId || matches[0]?.id || null;
@@ -83,6 +80,7 @@ export function MatchCenterPage() {
   const { data: pointsTable = [], refetch: refetchPoints } = useQuery({
     queryKey: ["points-table", tournamentId],
     queryFn: () => apiFetch<any[]>(`/matches/tournament/${tournamentId}/points-table`),
+    enabled: !!tournamentId,
   });
 
   // Live WebSocket sync for active match
@@ -240,7 +238,7 @@ export function MatchCenterPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <Select className="w-full sm:w-56" value={tournamentId} onChange={(e) => setTournamentId(Number(e.target.value))}>
+          <Select className="w-full sm:w-56" value={tournamentId ?? ""} onChange={(e) => setTournamentId(Number(e.target.value))}>
             {tournaments.map((t) => (
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}

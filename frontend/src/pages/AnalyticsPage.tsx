@@ -1,20 +1,20 @@
-import React, { useState } from "react";
+import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, BarChart3, Lock } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { Badge, Card } from "@/components/ui/Primitives";
 
 export function AnalyticsPage() {
   const { hasFeature, entitlements } = useEntitlementStore();
-  const [tournamentId] = useState(1);
-
   const entitled = hasFeature("player_analytics");
+  const { tournamentId } = useActiveTournament(entitled);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["tournament-analytics", tournamentId],
     queryFn: () => apiFetch<any>(`/tournaments/${tournamentId}/analytics`),
-    enabled: entitled,
+    enabled: entitled && !!tournamentId,
   });
 
   if (!entitled) {

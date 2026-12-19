@@ -16,16 +16,16 @@ import {
   Youtube,
 } from "lucide-react";
 import { apiFetch, getAuthToken } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { formatINR, getWsUrl } from "@/lib/utils";
 import { useAuctionStore } from "@/stores/useAuctionStore";
 import { useToastStore } from "@/stores/useToastStore";
 import { Button, Card, Input, Select, StatusPill } from "@/components/ui/Primitives";
-import type { Tournament } from "@/types";
 
 export function BroadcastControlPage() {
   const { push } = useToastStore();
   const { state, connect } = useAuctionStore();
-  const [tournamentId, setTournamentId] = useState(1);
+  const { tournaments, tournamentId, setTournamentId } = useActiveTournament();
   const [overlayTeamId, setOverlayTeamId] = useState<number | "">("");
 
   // Camera & Compositor refs/state
@@ -80,11 +80,6 @@ export function BroadcastControlPage() {
     bidAt: performance.now(),
   });
 
-  const { data: tournaments = [] } = useQuery({
-    queryKey: ["tournaments"],
-    queryFn: () => apiFetch<Tournament[]>("/tournaments"),
-  });
-
   const { data: capabilities } = useQuery({
     queryKey: ["broadcast-capabilities"],
     queryFn: () => apiFetch<any>("/broadcast/capabilities"),
@@ -97,7 +92,7 @@ export function BroadcastControlPage() {
   const { data: tournamentMatches = [] } = useQuery({
     queryKey: ["broadcast-matches", tournamentId],
     queryFn: () => apiFetch<any[]>(`/matches?tournament_id=${tournamentId}`),
-    enabled: canMatchCast,
+    enabled: canMatchCast && !!tournamentId,
     refetchInterval: broadcastContext === "match" ? 5000 : false,
   });
 
@@ -146,7 +141,7 @@ export function BroadcastControlPage() {
   }, []);
 
   useEffect(() => {
-    if (canAuctionCast) connect(tournamentId);
+    if (canAuctionCast && tournamentId !== null) connect(tournamentId);
   }, [tournamentId, canAuctionCast, connect]);
 
   useEffect(() => {
@@ -854,7 +849,7 @@ export function BroadcastControlPage() {
 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <StatusPill status={isStreaming ? "live" : isRecording ? "on_auction" : "idle"} />
-          <Select className="w-full sm:w-60" value={tournamentId} onChange={(e) => setTournamentId(Number(e.target.value))}>
+          <Select className="w-full sm:w-60" value={tournamentId ?? ""} onChange={(e) => setTournamentId(Number(e.target.value))}>
             {tournaments.map((t) => (
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}

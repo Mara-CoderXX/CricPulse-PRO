@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -31,11 +31,34 @@ import type { Player, Team, Tournament } from "@/types";
 type AdminTab = "overview" | "teams" | "players" | "settings" | "queue" | "reports" | "system" | "billing" | "guide";
 
 export function AdminDashboardPage() {
-  const { user } = useAuthStore();
+  const { user, hasRole } = useAuthStore();
+  const isOrgAdmin = hasRole("super_admin", "org_admin");
   const { hasFeature, entitlements } = useEntitlementStore();
   const { push } = useToastStore();
   const biddingEntitled = hasFeature("auction_engine");
-  const [tab, setTab] = useState<AdminTab>("overview");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const allowedTabs: AdminTab[] = ["overview", "teams", "players", "settings", "queue", "reports", "system", "billing", "guide"];
+  const [tab, setTab] = useState<AdminTab>(() => {
+    const req = searchParams.get("tab") as AdminTab | null;
+    if (req && allowedTabs.includes(req)) {
+      if ((req === "billing" || req === "guide") && !isOrgAdmin) return "overview";
+      return req;
+    }
+    return "overview";
+  });
+
+  const selectTab = (nextTab: AdminTab) => {
+    setTab(nextTab);
+    setSearchParams({ tab: nextTab }, { replace: true });
+  };
+
+  useEffect(() => {
+    const req = searchParams.get("tab") as AdminTab | null;
+    if (req && allowedTabs.includes(req) && req !== tab) {
+      if ((req === "billing" || req === "guide") && !isOrgAdmin) return;
+      setTab(req);
+    }
+  }, [searchParams, isOrgAdmin]);
   const [selectedTournamentId, setSelectedTournamentId] = useState<number>(1);
   const [playerSearch, setPlayerSearch] = useState("");
   const [basePriceDrafts, setBasePriceDrafts] = useState<Record<number, string>>({});
@@ -58,7 +81,7 @@ export function AdminDashboardPage() {
   });
 
   const activeT = tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0];
-  const tId = activeT?.id || 1;
+  const tId = activeT?.id ?? null;
 
   const { data: summary, refetch: refetchSummary } = useQuery({
     queryKey: ["admin-summary", tId],
@@ -295,14 +318,14 @@ export function AdminDashboardPage() {
     { id: "guide", label: "User Guide", superOnly: true },
   ];
 
-  const visibleTabs = tabs.filter((t) => !t.superOnly || user?.role_name === "super_admin");
+  const visibleTabs = tabs.filter((t) => !t.superOnly || isOrgAdmin);
 
   return (
     <div className="w-full space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-3xl font-bold uppercase tracking-wider text-theme-primary">
-            {user?.role_name === "super_admin" ? "Super Admin Command Center" : "Operations Headquarters"}
+            {isOrgAdmin ? "Organisation Command Center" : "Operations Headquarters"}
           </h1>
           <p className="text-xs text-theme-muted">
             Manage registrations, auction rules, player pools, reports, subscriptions, and backups
@@ -317,11 +340,13 @@ export function AdminDashboardPage() {
             const daysLeft = ent?.days_remaining ?? subStatus.license?.days_remaining ?? 0;
             return (
               <button
-                onClick={() => setTab(user?.role_name === "super_admin" ? "billing" : "overview")}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                type="button"
+                onClick={() => (isOrgAdmin ? selectTab("billing") : selectTab("overview"))}
+                title={isOrgAdmin ? "Open Subscription & Add-Ons" : undefined}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   activeSub
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                    : "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/25"
+                    : "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300 hover:bg-rose-500/25"
                 }`}
               >
                 {activeSub ? `Plan: ${planLabel} (${daysLeft}d)` : "No Active Subscription"}
@@ -354,7 +379,7 @@ export function AdminDashboardPage() {
         {visibleTabs.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => selectTab(t.id)}
             className={`rounded-lg px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
               tab === t.id
                 ? "bg-sky-500/15 text-sky-600 dark:text-cyan-300 border border-sky-500/40"
@@ -908,8 +933,8 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* SUPER ADMIN: SUBSCRIPTION, RENEWALS & ADD-ONS */}
-      {tab === "billing" && user?.role_name === "super_admin" && (
+      {/* ORGANISATION ADMIN: SUBSCRIPTION, RENEWALS & ADD-ONS */}
+      {tab === "billing" && isOrgAdmin && (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card glow className="p-6 space-y-4">
             <div className="flex items-center justify-between">
@@ -1014,8 +1039,8 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* SUPER ADMIN: INTERACTIVE DEMONSTRATIVE USER GUIDE */}
-      {tab === "guide" && user?.role_name === "super_admin" && <SuperAdminUserGuide />}
+      {/* ORGANISATION ADMIN: INTERACTIVE DEMONSTRATIVE USER GUIDE */}
+      {tab === "guide" && isOrgAdmin && <SuperAdminUserGuide />}
     </div>
   );
 }

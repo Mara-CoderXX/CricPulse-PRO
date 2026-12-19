@@ -35,8 +35,11 @@ export function LoginPage() {
   const googleOAuthEnabled = Boolean(pubCfg?.google_oauth_enabled);
 
   const routeForRole = (role: string) => {
-    if (role === "super_admin") return "/admin";
-    if (role === "operator") return "/auction/operator";
+    if (role === "super_admin" || role === "org_admin") return "/admin";
+    if (role === "operator" || role === "auction_operator" || role === "auctioneer") return "/auction/operator";
+    if (role === "registration_manager") return "/bidding/players";
+    if (role === "scorer") return "/matches";
+    if (role === "broadcast_operator") return "/broadcast";
     if (role === "team") return "/team";
     if (role === "player") return "/player";
     return "/";
@@ -87,9 +90,9 @@ export function LoginPage() {
         res.user.onboarding_completed === false &&
         ["super_admin", "org_admin", "tournament_admin", "operator"].includes(res.user.role_name)
       ) {
-        navigate("/onboarding");
+        navigate("/onboarding", { replace: true });
       } else {
-        navigate(routeForRole(res.user.role_name));
+        navigate(routeForRole(res.user.role_name), { replace: true });
       }
     } catch (err: any) {
       push({ title: "Login Failed", description: err.message, variant: "error" });

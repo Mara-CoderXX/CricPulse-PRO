@@ -2,14 +2,15 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, KeyRound, Printer, Shield, Ticket } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { formatINR } from "@/lib/utils";
 import { useToastStore } from "@/stores/useToastStore";
 import { ActionMenu, Badge, Button, Card, ConfirmDialog, Input, Select, StatusPill } from "@/components/ui/Primitives";
-import type { Team, Tournament } from "@/types";
+import type { Team } from "@/types";
 
 export function TeamRegistrationDeskPage() {
   const { push } = useToastStore();
-  const [tournamentId, setTournamentId] = useState(1);
+  const { tournaments, tournamentId, setTournamentId } = useActiveTournament();
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
   const [issuedPass, setIssuedPass] = useState<any>(null);
   const [suspendTeamTarget, setSuspendTeamTarget] = useState<Team | null>(null);
@@ -32,14 +33,10 @@ export function TeamRegistrationDeskPage() {
     expires_in_hours: 72,
   });
 
-  const { data: tournaments = [] } = useQuery({
-    queryKey: ["tournaments"],
-    queryFn: () => apiFetch<Tournament[]>("/tournaments"),
-  });
-
   const { data: teams = [], refetch: refetchTeams } = useQuery({
     queryKey: ["desk-teams", tournamentId],
     queryFn: () => apiFetch<Team[]>(`/teams?tournament_id=${tournamentId}`),
+    enabled: !!tournamentId,
   });
 
   const { data: passes = [], refetch: refetchPasses } = useQuery({
@@ -104,7 +101,7 @@ export function TeamRegistrationDeskPage() {
             Official desk registration for tournament franchises (no public QR self-registration). Issue &amp; revoke activation-based Bidder Passes.
           </p>
         </div>
-        <Select className="w-60 h-9 text-xs" value={tournamentId} onChange={(e) => setTournamentId(Number(e.target.value))}>
+        <Select className="w-60 h-9 text-xs" value={tournamentId ?? ""} onChange={(e) => setTournamentId(Number(e.target.value))}>
           {tournaments.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </Select>
       </div>

@@ -10,8 +10,12 @@ import { ForgotPasswordPage, LoginPage } from "@/pages/AuthPages";
 import { TeamRegisterPage } from "@/pages/TeamRegisterPage";
 import { SellerPortalPage } from "@/pages/SellerPortalPage";
 import { BuyersPage } from "@/pages/BuyersPage";
+import { AuctionOperatorPage } from "@/pages/AuctionOperatorPage";
 import { Layout } from "@/components/Layout";
+import { AppRoutes } from "@/App";
+import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useAuctionStore } from "@/stores/useAuctionStore";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { useThemeStore } from "@/stores/useThemeStore";
 import { useSellerThemeStore } from "@/stores/useSellerThemeStore";
@@ -869,5 +873,278 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
       expect(screen.getByRole("button", { name: /Browse Add-On Modules/i })).toBeInTheDocument();
     });
     expect(screen.queryByText(/Remembered User/i)).not.toBeInTheDocument();
+  });
+
+  it("binds AuctionOperatorPage to the customer org tournament ID (not hardcoded tournament 1)", async () => {
+    const wsUrls: string[] = [];
+    class CaptureWS {
+      static OPEN = 1;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: any) => void) | null = null;
+      onclose: ((ev: any) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(url: string) {
+        wsUrls.push(url);
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", CaptureWS);
+    useAuctionStore.getState().disconnect();
+    window.localStorage.setItem("cricpulse_token", "org3-tok");
+
+    useAuthStore.setState({
+      token: "org3-tok",
+      user: {
+        id: 33,
+        email: "satyam@appleclub.in",
+        username: "org3admin",
+        full_name: "Org 3 Admin",
+        role_name: "org_admin",
+        role_display_name: "Organisation Admin",
+        permissions: ["*"],
+        is_active: true,
+        is_verified: true,
+        organisation_id: 3,
+        organisation_name: "Apple club",
+        interface_mode: "simple",
+        onboarding_completed: true,
+        created_at: new Date().toISOString(),
+      },
+    });
+    useEntitlementStore.setState({
+      entitlements: {
+        organisation_id: 3,
+        organisation_name: "Apple club",
+        organisation_status: "active",
+        subscription_status: "active",
+        is_active: true,
+        days_remaining: 30,
+        edition: { code: "starter", name: "CricPulse Starter", support_level: "community" },
+        active_addons: [],
+        enabled_features: ["core_tournament", "auction_engine"],
+        limits: {},
+        usage: {},
+        warnings: [],
+      },
+    });
+
+    const fetchedUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        fetchedUrls.push(url);
+        if (url.includes("/api/tournaments")) {
+          return new Response(
+            JSON.stringify([{ id: 2, name: "kbr-jj", short_name: "KBR", status: "auction_live", auction_settings: {}, categories: [] }]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/auction/2/state")) {
+          return new Response(
+            JSON.stringify({
+              tournament_id: 2,
+              tournament_name: "kbr-jj",
+              tournament_short_name: "KBR",
+              session_id: 2,
+              session_name: "Main Auction",
+              seq: 1,
+              status: "idle",
+              current_player: null,
+              current_bid: null,
+              current_bidder_team: null,
+              next_bid_increment: 25000,
+              next_bid_amount: 0,
+              countdown_remaining: 30,
+              countdown_total: 30,
+              active_overlay: "live",
+              recent_bids: [],
+              teams: [],
+              queue: [],
+              stats: { sold_count: 0, unsold_count: 0, remaining_count: 0, total_spent: 0 },
+              settings: { initial_purse: 10000000, min_squad_size: 11, max_squad_size: 18, countdown_seconds: 30, currency_symbol: "₹" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <AuctionOperatorPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(fetchedUrls.some((u) => u.includes("/api/auction/2/state"))).toBe(true);
+      expect(wsUrls.some((u) => u.includes("/ws/auction/2"))).toBe(true);
+    });
+    expect(fetchedUrls.some((u) => u.includes("/api/auction/1/"))).toBe(false);
+    expect(wsUrls.some((u) => u.includes("/ws/auction/1"))).toBe(false);
+  });
+
+  it("blocks direct URL access to /broadcast without entitlement and redirects logged-in users away from /login", async () => {
+    window.localStorage.setItem("cricpulse_token", "org3-tok");
+    const orgAdminUser = {
+      id: 33,
+      email: "satyam@appleclub.in",
+      username: "org3admin",
+      full_name: "Org 3 Admin",
+      role_name: "org_admin",
+      role_display_name: "Organisation Admin",
+      permissions: ["*"],
+      is_active: true,
+      is_verified: true,
+      organisation_id: 3,
+      organisation_name: "Apple club",
+      interface_mode: "simple" as const,
+      onboarding_completed: true,
+      created_at: new Date().toISOString(),
+    };
+    useAuthStore.setState({ token: "org3-tok", user: orgAdminUser });
+    useEntitlementStore.setState({
+      entitlements: {
+        organisation_id: 3,
+        organisation_name: "Apple club",
+        organisation_status: "active",
+        subscription_status: "active",
+        is_active: true,
+        days_remaining: 30,
+        edition: { code: "bidding_only", name: "Bidding Only", support_level: "community" },
+        active_addons: [],
+        enabled_features: ["core_tournament", "auction_engine"],
+        limits: {},
+        usage: {},
+        warnings: [],
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/auth/me")) {
+          return new Response(JSON.stringify(orgAdminUser), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.includes("/api/subscriptions/entitlements")) {
+          return new Response(
+            JSON.stringify(useEntitlementStore.getState().entitlements),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    // 1. Direct URL navigation to /broadcast without broadcast_studio must be blocked
+    const { unmount } = render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter initialEntries={["/broadcast"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Module Not Active in Your Plan/i)).toBeInTheDocument();
+      expect(screen.getByText(/broadcast_studio/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Built-In Broadcast/i)).not.toBeInTheDocument();
+    unmount();
+
+    // 2. Navigating to /login while already authenticated redirects cleanly to /admin
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter initialEntries={["/login"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Organisation Command Center/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Sign In to CricPulse Pro/i)).not.toBeInTheDocument();
+  });
+
+  it("navigates org_admin to Subscription tab when clicking Plan pill in /admin and deduplicates concurrent 401 refresh", async () => {
+    const orgAdminUser = {
+      id: 33,
+      email: "satyam@appleclub.in",
+      username: "org3admin",
+      full_name: "Org 3 Admin",
+      role_name: "org_admin",
+      role_display_name: "Organisation Admin",
+      permissions: ["*"],
+      is_active: true,
+      is_verified: true,
+      organisation_id: 3,
+      organisation_name: "Apple club",
+      interface_mode: "simple" as const,
+      onboarding_completed: true,
+      created_at: new Date().toISOString(),
+    };
+    useAuthStore.setState({ token: "tok-old", user: orgAdminUser });
+    window.localStorage.setItem("cricpulse_token", "tok-old");
+    window.localStorage.setItem("cricpulse_refresh_token", "ref-1");
+
+    let refreshCount = 0;
+    let tokVersion = 1;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/auth/refresh")) {
+          refreshCount += 1;
+          tokVersion = 2;
+          return new Response(
+            JSON.stringify({ access_token: "tok-new", refresh_token: "ref-2", user: orgAdminUser }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/auth/me")) {
+          if (tokVersion === 1) {
+            return new Response(JSON.stringify({ detail: "Expired" }), { status: 401, headers: { "Content-Type": "application/json" } });
+          }
+          return new Response(JSON.stringify(orgAdminUser), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.includes("/api/subscriptions/status")) {
+          return new Response(
+            JSON.stringify({
+              has_active_subscription: true,
+              entitlements: { is_active: true, edition: { code: "starter", name: "CricPulse Starter" }, days_remaining: 30, subscription_status: "active", organisation_name: "Apple club", active_addons: [] },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    // Parallel 401 requests trigger exactly ONE refresh call instead of triggering reuse revocation
+    await Promise.all([apiFetch("/auth/me"), apiFetch("/auth/me"), apiFetch("/auth/me")]);
+    expect(refreshCount).toBe(1);
+    expect(window.localStorage.getItem("cricpulse_token")).toBe("tok-new");
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <AdminDashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Plan: CricPulse Starter \(30d\)/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Plan: CricPulse Starter \(30d\)/i));
+    await waitFor(() => {
+      expect(screen.getByText(/Active Organisation Subscription/i)).toBeInTheDocument();
+    });
   });
 });

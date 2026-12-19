@@ -1,10 +1,13 @@
 import React, { useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Lock } from "lucide-react";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import "@/stores/useThemeStore";
 import { Layout } from "@/components/Layout";
 import { ToastContainer } from "@/components/BroadcastCards";
+import { Button, Card } from "@/components/ui/Primitives";
 import { LiveHubPage } from "@/pages/LiveHubPage";
 import { ForgotPasswordPage, LoginPage } from "@/pages/AuthPages";
 import { TeamRegisterPage } from "@/pages/TeamRegisterPage";
@@ -36,19 +39,88 @@ const queryClient = new QueryClient({
   },
 });
 
+function defaultRouteForRole(role: string): string {
+  if (role === "super_admin" || role === "org_admin") return "/admin";
+  if (role === "operator" || role === "auction_operator" || role === "auctioneer") return "/auction/operator";
+  if (role === "registration_manager") return "/bidding/players";
+  if (role === "scorer") return "/matches";
+  if (role === "broadcast_operator") return "/broadcast";
+  if (role === "team") return "/team";
+  if (role === "player") return "/player";
+  return "/";
+}
+
+function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
+  const { user, token } = useAuthStore();
+  if (token && user) {
+    return <Navigate to={defaultRouteForRole(user.role_name)} replace />;
+  }
+  return <>{children}</>;
+}
+
 function ProtectedRoute({
   roles,
+  requiredFeatures,
+  anyOfFeatures,
   children,
 }: {
   roles: string[];
+  requiredFeatures?: string[];
+  anyOfFeatures?: string[];
   children: React.ReactNode;
 }) {
   const { user, token } = useAuthStore();
+  const { entitlements, fetchEntitlements, isLoading: entLoading } = useEntitlementStore();
+  const needsEntitlementCheck = Boolean(requiredFeatures?.length || anyOfFeatures?.length);
+
+  useEffect(() => {
+    if (token && user && needsEntitlementCheck && !entitlements && !entLoading) {
+      fetchEntitlements();
+    }
+  }, [token, user, needsEntitlementCheck, entitlements, entLoading, fetchEntitlements]);
+
   if (!token || !user) {
     return <Navigate to="/login" replace />;
   }
   if (user.role_name !== "super_admin" && user.role_name !== "org_admin" && !roles.includes(user.role_name)) {
     return <Navigate to="/" replace />;
+  }
+  if (needsEntitlementCheck) {
+    if (!entitlements) {
+      return (
+        <div className="mx-auto max-w-md py-12 text-center text-xs text-theme-muted">
+          Verifying workspace entitlements...
+        </div>
+      );
+    }
+    const enabled = new Set(entitlements.enabled_features || []);
+    const allOk = !requiredFeatures || requiredFeatures.every((f) => enabled.has(f));
+    const anyOk = !anyOfFeatures || anyOfFeatures.some((f) => enabled.has(f));
+    if (!allOk || !anyOk) {
+      const missingList = [...(requiredFeatures || []), ...(anyOfFeatures || [])].filter((f) => !enabled.has(f));
+      const isOrgAdmin = user.role_name === "super_admin" || user.role_name === "org_admin";
+      return (
+        <Card className="mx-auto my-8 max-w-lg p-8 text-center space-y-4">
+          <Lock className="h-9 w-9 mx-auto text-amber-500" />
+          <h1 className="font-display text-2xl font-bold uppercase text-theme-primary">
+            Module Not Active in Your Plan
+          </h1>
+          <p className="text-xs text-theme-muted">
+            This route requires module access ({missingList.join(", ") || "module upgrade"}), which is not enabled in your organisation&apos;s current edition or add-ons.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            {isOrgAdmin && (
+              <Link to="/settings?tab=billing">
+                <Button variant="gold" size="sm">View Plans &amp; Add-Ons</Button>
+              </Link>
+            )}
+            <Link to="/">
+              <Button variant="outline" size="sm">Return to Live Hub</Button>
+            </Link>
+          </div>
+        </Card>
+      );
+    }
   }
   return <>{children}</>;
 }
@@ -82,15 +154,18 @@ export function AppRoutes() {
       {/* Standard Layout Routes */}
       <Route path="/" element={<Layout><LiveHubPage /></Layout>} />
       <Route path="/buyers" element={<Layout><BuyersPage /></Layout>} />
-      <Route path="/login" element={<Layout><LoginPage /></Layout>} />
-      <Route path="/forgot-password" element={<Layout><ForgotPasswordPage /></Layout>} />
+      <Route path="/login" element={<PublicOnlyRoute><Layout><LoginPage /></Layout></PublicOnlyRoute>} />
+      <Route path="/forgot-password" element={<PublicOnlyRoute><Layout><ForgotPasswordPage /></Layout></PublicOnlyRoute>} />
       <Route path="/register/team" element={<Layout><TeamRegisterPage /></Layout>} />
       <Route path="/register/player" element={<Layout><PlayerRegisterPage /></Layout>} />
       <Route
         path="/bidding/players"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "org_admin", "tournament_admin", "auctioneer", "auction_operator", "registration_manager", "operator"]}>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "tournament_admin", "auctioneer", "auction_operator", "registration_manager", "operator"]}
+              requiredFeatures={["auction_engine", "player_registration"]}
+            >
               <PlayerRegistrationDeskPage />
             </ProtectedRoute>
           </Layout>
@@ -100,13 +175,28 @@ export function AppRoutes() {
         path="/bidding/teams"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "org_admin", "tournament_admin", "auctioneer", "auction_operator", "registration_manager", "operator"]}>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "tournament_admin", "auctioneer", "auction_operator", "registration_manager", "operator"]}
+              requiredFeatures={["auction_engine"]}
+            >
               <TeamRegistrationDeskPage />
             </ProtectedRoute>
           </Layout>
         }
       />
-      <Route path="/matches" element={<Layout><MatchCenterPage /></Layout>} />
+      <Route
+        path="/matches"
+        element={
+          <Layout>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "tournament_admin", "operator", "scorer", "team", "player", "viewer"]}
+              requiredFeatures={["live_scoring"]}
+            >
+              <MatchCenterPage />
+            </ProtectedRoute>
+          </Layout>
+        }
+      />
       <Route path="/tournament/:tournamentId" element={<Layout><PublicTournamentPage /></Layout>} />
       <Route
         path="/settings"
@@ -132,7 +222,10 @@ export function AppRoutes() {
         path="/analytics"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "org_admin", "tournament_admin", "operator", "team", "player", "viewer"]}>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "tournament_admin", "operator", "team", "player", "viewer"]}
+              requiredFeatures={["player_analytics"]}
+            >
               <AnalyticsPage />
             </ProtectedRoute>
           </Layout>
@@ -142,7 +235,10 @@ export function AppRoutes() {
         path="/operations"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "org_admin", "tournament_admin", "operator"]}>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "tournament_admin", "operator"]}
+              anyOfFeatures={["sponsor_manager", "financial_suite"]}
+            >
               <SponsorshipFinancePage />
             </ProtectedRoute>
           </Layout>
@@ -163,7 +259,10 @@ export function AppRoutes() {
         path="/auction/operator"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "org_admin", "tournament_admin", "auctioneer", "auction_operator", "operator"]}>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "tournament_admin", "auctioneer", "auction_operator", "operator"]}
+              requiredFeatures={["auction_engine"]}
+            >
               <AuctionOperatorPage />
             </ProtectedRoute>
           </Layout>
@@ -173,7 +272,10 @@ export function AppRoutes() {
         path="/team"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "team"]}>
+            <ProtectedRoute
+              roles={["super_admin", "team"]}
+              anyOfFeatures={["auction_engine", "live_scoring"]}
+            >
               <TeamDashboardPage />
             </ProtectedRoute>
           </Layout>
@@ -193,7 +295,10 @@ export function AppRoutes() {
         path="/broadcast"
         element={
           <Layout>
-            <ProtectedRoute roles={["super_admin", "org_admin", "broadcast_operator", "operator"]}>
+            <ProtectedRoute
+              roles={["super_admin", "org_admin", "broadcast_operator", "operator"]}
+              requiredFeatures={["broadcast_studio"]}
+            >
               <BroadcastControlPage />
             </ProtectedRoute>
           </Layout>

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Briefcase, DollarSign, Lock, Megaphone } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useActiveTournament } from "@/lib/useActiveTournament";
 import { formatINR } from "@/lib/utils";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { useToastStore } from "@/stores/useToastStore";
@@ -10,21 +11,21 @@ import { Badge, Button, Card, Input } from "@/components/ui/Primitives";
 export function SponsorshipFinancePage() {
   const { hasFeature } = useEntitlementStore();
   const { push } = useToastStore();
-  const [tournamentId] = useState(1);
 
   const hasSponsor = hasFeature("sponsor_manager");
   const hasFinance = hasFeature("financial_suite");
+  const { tournamentId } = useActiveTournament(hasSponsor || hasFinance);
 
   const { data: sponsors = [], refetch: refetchSponsors } = useQuery({
     queryKey: ["sponsors", tournamentId],
     queryFn: () => apiFetch<any[]>(`/tournaments/${tournamentId}/sponsors`),
-    enabled: hasSponsor,
+    enabled: hasSponsor && !!tournamentId,
   });
 
   const { data: finance, refetch: refetchFinance } = useQuery({
     queryKey: ["finance", tournamentId],
     queryFn: () => apiFetch<any>(`/tournaments/${tournamentId}/finance`),
-    enabled: hasFinance,
+    enabled: hasFinance && !!tournamentId,
   });
 
   const [spForm, setSpForm] = useState({ name: "", tier: "associate", amount_inr: 25000 });
