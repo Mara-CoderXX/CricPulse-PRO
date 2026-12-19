@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
-from typing import Optional
+from typing import List, Optional
 import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -25,6 +25,7 @@ from app.services.payments import (
     compute_item_amount_paise,
     create_razorpay_order,
     create_stripe_checkout_session,
+    evaluate_and_price_cart,
     fetch_stripe_checkout_session,
     fulfill_paid_transaction,
     validate_addon_prerequisites_for_org,
@@ -61,6 +62,30 @@ class CheckoutVerifyRequest(BaseModel):
     razorpay_payment_id: Optional[str] = None
     razorpay_signature: Optional[str] = None
     stripe_session_id: Optional[str] = None
+
+
+class CustomerCartRequest(BaseModel):
+    edition_code: Optional[str] = None
+    addon_codes: List[str] = Field(default_factory=list)
+    billing_cycle: str = Field("monthly", pattern="^(monthly|annual)$")
+    provider: str = Field("razorpay", pattern="^(razorpay|stripe)$")
+
+
+class PublicCartCheckoutRequest(BaseModel):
+    buyer_name: str = Field(..., min_length=2, max_length=150)
+    buyer_email: str = Field(..., min_length=4, max_length=255)
+    organisation_name: str = Field(..., min_length=2, max_length=200)
+    org_type: str = "local_organiser"
+    edition_code: str = Field(..., min_length=2, max_length=80)
+    addon_codes: List[str] = Field(default_factory=list)
+    billing_cycle: str = Field("monthly", pattern="^(monthly|annual)$")
+    provider: str = Field("razorpay", pattern="^(razorpay|stripe)$")
+
+
+class CartPreviewRequest(BaseModel):
+    edition_code: Optional[str] = None
+    addon_codes: List[str] = Field(default_factory=list)
+    billing_cycle: str = Field("monthly", pattern="^(monthly|annual)$")
 
 
 def _dispatch_fulfillment_emails(
@@ -283,6 +308,128 @@ def create_public_buyer_checkout(
     db.commit()
     db.refresh(txn)
     return _create_provider_order(db, txn, f"CricPulse {edition.name}", return_path="/buyers")
+
+
+@router.post("/cart/preview")
+def preview_customer_cart(
+    payload: CartPreviewRequest,
+    current_user: User = Depends(require_roles("super_admin", "org_admin")),
+    org: Organisation = Depends(get_current_organisation),
+    db: Session = Depends(get_db),
+):
+    res = evaluate_and_price_cart(db, payload.edition_code, payload.addon_codes, payload.billing_cycle, organisation_id=org.id)
+    return {
+        "total_paise": res["total_paise"],
+        "total_inr": res["total_inr"],
+        "billing_cycle": res["billing_cycle"],
+        "items": res["items"],
+        "warnings": res["warnings"],
+    }
+
+
+@router.post("/public/cart/preview")
+def preview_public_cart(
+    payload: CartPreviewRequest,
+    db: Session = Depends(get_db),
+):
+    res = evaluate_and_price_cart(db, payload.edition_code, payload.addon_codes, payload.billing_cycle, organisation_id=None)
+    return {
+        "total_paise": res["total_paise"],
+        "total_inr": res["total_inr"],
+        "billing_cycle": res["billing_cycle"],
+        "items": res["items"],
+        "warnings": res["warnings"],
+    }
+
+
+@router.post("/cart/checkout/create")
+def create_customer_cart_checkout(
+    payload: CustomerCartRequest,
+    request: Request,
+    current_user: User = Depends(require_roles("super_admin", "org_admin")),
+    org: Organisation = Depends(get_current_organisation),
+    db: Session = Depends(get_db),
+):
+    ip = get_client_ip(request)
+    rate_limiter.check(f"cart_checkout:{org.id}:{ip}", 20, 60)
+    _ensure_provider_configured(payload.provider)
+
+    cart = evaluate_and_price_cart(db, payload.edition_code, payload.addon_codes, payload.billing_cycle, organisation_id=org.id)
+    edition = cart["edition"]
+    addons = cart["addons"]
+    item_summary = " + ".join(i["name"] for i in cart["items"])
+    p_type = "cart" if len(cart["items"]) > 1 else (cart["items"][0]["type"] if cart["items"] else "edition")
+
+    txn_uid = f"PAY-{uuid.uuid4().hex[:12].upper()}"
+    txn = PaymentTransaction(
+        transaction_uid=txn_uid,
+        organisation_id=org.id,
+        user_id=current_user.id,
+        purchase_type=p_type,
+        edition_id=edition.id if edition else None,
+        addon_id=addons[0].id if len(addons) == 1 and not edition else None,
+        billing_cycle=payload.billing_cycle,
+        provider=payload.provider,
+        currency="INR",
+        amount_paise=cart["total_paise"],
+        status="created",
+        buyer_name=current_user.full_name,
+        buyer_email=current_user.email,
+        organisation_name=org.name,
+        org_type=org.org_type,
+        metadata_json={"cart_items": cart["items"], "warnings": cart["warnings"]},
+    )
+    db.add(txn)
+    db.commit()
+    db.refresh(txn)
+    res = _create_provider_order(db, txn, f"CricPulse {item_summary}", return_path="/settings?tab=billing")
+    res["items"] = cart["items"]
+    res["warnings"] = cart["warnings"]
+    return res
+
+
+@router.post("/public/cart/checkout/create")
+def create_public_cart_checkout(
+    payload: PublicCartCheckoutRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    ip = get_client_ip(request)
+    rate_limiter.check(f"public_cart_checkout:{ip}", 15, 60)
+    _ensure_provider_configured(payload.provider)
+
+    cart = evaluate_and_price_cart(db, payload.edition_code, payload.addon_codes, payload.billing_cycle, organisation_id=None)
+    edition = cart["edition"]
+    addons = cart["addons"]
+    item_summary = " + ".join(i["name"] for i in cart["items"])
+    p_type = "cart" if len(cart["items"]) > 1 else "edition"
+
+    txn_uid = f"PAY-{uuid.uuid4().hex[:12].upper()}"
+    txn = PaymentTransaction(
+        transaction_uid=txn_uid,
+        organisation_id=None,
+        user_id=None,
+        purchase_type=p_type,
+        edition_id=edition.id if edition else None,
+        addon_id=addons[0].id if len(addons) == 1 and not edition else None,
+        billing_cycle=payload.billing_cycle,
+        provider=payload.provider,
+        currency="INR",
+        amount_paise=cart["total_paise"],
+        status="created",
+        buyer_name=payload.buyer_name.strip(),
+        buyer_email=payload.buyer_email.strip().lower(),
+        organisation_name=payload.organisation_name.strip(),
+        org_type=payload.org_type,
+        metadata_json={"cart_items": cart["items"], "warnings": cart["warnings"], "self_serve_buyer": True},
+    )
+    db.add(txn)
+    db.commit()
+    db.refresh(txn)
+    res = _create_provider_order(db, txn, f"CricPulse {item_summary}", return_path="/buyers")
+    res["items"] = cart["items"]
+    res["warnings"] = cart["warnings"]
+    return res
 
 
 @router.post("/checkout/verify")
