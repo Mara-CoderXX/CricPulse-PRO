@@ -668,4 +668,60 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
       expect(screen.getByRole("button", { name: /^Stripe$/i })).toBeInTheDocument();
     });
   });
+
+  it("opens standalone BuyersPage Instant Checkout modal independently of Sales Enquiry form", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/public/catalogue")) {
+          return new Response(
+            JSON.stringify({
+              editions: [
+                {
+                  code: "starter",
+                  name: "CricPulse Starter",
+                  monthly_price_inr: 1999,
+                  annual_price_inr: 19990,
+                  description: "Club starter plan",
+                  limits: { max_active_tournaments: 1, max_teams_per_tournament: 8, max_players_per_tournament: 120 },
+                  feature_keys: ["core_tournament"],
+                },
+              ],
+              addons: [],
+              features: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/payments/config")) {
+          return new Response(
+            JSON.stringify({ razorpay_enabled: true, razorpay_key_id: "rzp_test_1", stripe_enabled: false, any_gateway_enabled: true }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <BuyersPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Pay & Activate Now/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Pay & Activate Now/i }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/Instant Self-Serve Checkout/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Your Full Name")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("admin@club.in")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Organisation Name")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pay via Razorpay/i })).toBeInTheDocument();
+  });
 });

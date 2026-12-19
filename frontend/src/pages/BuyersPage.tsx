@@ -13,6 +13,7 @@ import {
   Sliders,
   Trophy,
   Undo2,
+  X,
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "@/lib/api";
@@ -69,6 +70,12 @@ export function BuyersPage() {
   });
   const [checkoutPkg, setCheckoutPkg] = useState<any | null>(null);
   const [checkoutCycle, setCheckoutCycle] = useState<"monthly" | "annual">("monthly");
+  const [checkoutBuyer, setCheckoutBuyer] = useState({
+    full_name: "",
+    email: "",
+    organisation_name: "",
+    organisation_type: "local_organiser",
+  });
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [provisionedReceipt, setProvisionedReceipt] = useState<any | null>(null);
 
@@ -225,8 +232,8 @@ export function BuyersPage() {
 
   const startOnlineCheckout = async (provider: "razorpay" | "stripe") => {
     if (!checkoutPkg) return;
-    if (!inquiry.full_name.trim() || !inquiry.email.trim() || !inquiry.organisation_name.trim()) {
-      push({ title: "Details Required", description: "Fill your Name, Email, and Organisation Name below first.", variant: "error" });
+    if (!checkoutBuyer.full_name.trim() || !checkoutBuyer.email.trim() || !checkoutBuyer.organisation_name.trim()) {
+      push({ title: "Billing Details Required", description: "Please enter your Name, Email, and Organisation Name.", variant: "error" });
       return;
     }
     setCheckoutBusy(true);
@@ -234,10 +241,10 @@ export function BuyersPage() {
       const order = await apiFetch<any>("/payments/public/checkout/create", {
         method: "POST",
         body: JSON.stringify({
-          buyer_name: inquiry.full_name.trim(),
-          buyer_email: inquiry.email.trim(),
-          organisation_name: inquiry.organisation_name.trim(),
-          org_type: inquiry.organisation_type || "local_organiser",
+          buyer_name: checkoutBuyer.full_name.trim(),
+          buyer_email: checkoutBuyer.email.trim(),
+          organisation_name: checkoutBuyer.organisation_name.trim(),
+          org_type: checkoutBuyer.organisation_type || "local_organiser",
           edition_code: checkoutPkg.code,
           billing_cycle: checkoutCycle,
           provider,
@@ -253,8 +260,8 @@ export function BuyersPage() {
           orderId: order.razorpay_order_id,
           amountPaise: order.amount_paise,
           description: `${checkoutPkg.name} (${checkoutCycle})`,
-          prefillName: inquiry.full_name,
-          prefillEmail: inquiry.email,
+          prefillName: checkoutBuyer.full_name,
+          prefillEmail: checkoutBuyer.email,
           onSuccess: async (rzpPayload) => {
             const verified = await apiFetch<any>("/payments/checkout/verify", {
               method: "POST",
@@ -718,8 +725,7 @@ export function BuyersPage() {
                           className="w-full"
                           onClick={() => {
                             setCheckoutPkg(ed);
-                            setInquiry((prev) => ({ ...prev, interested_package: ed.code }));
-                            document.getElementById("contact-sales")?.scrollIntoView({ behavior: "smooth" });
+                            setCheckoutCycle(ed.monthly_price_inr > 0 ? "monthly" : "annual");
                           }}
                         >
                           <CreditCard className="h-3.5 w-3.5" /> Pay &amp; Activate Now
@@ -764,7 +770,7 @@ export function BuyersPage() {
         </div>
       </section>
 
-      {/* 7. CONTACT, CHECKOUT & TRIAL ACTIVATION REQUEST */}
+      {/* 7. DEDICATED SALES ENQUIRY / TRIAL / QUOTATION SECTION (INDEPENDENT OF CHECKOUT) */}
       <section id="contact-sales" className="space-y-4">
         {provisionedReceipt && (
           <Card className="p-5 border-emerald-500/40 bg-emerald-500/15 text-xs text-emerald-700 dark:text-emerald-300 space-y-1">
@@ -773,51 +779,20 @@ export function BuyersPage() {
               Transaction: <strong className="font-mono">{provisionedReceipt.transaction_uid}</strong> · Username:{" "}
               <code className="font-mono">{provisionedReceipt.created_org_admin_username || "Check email"}</code>
             </div>
-            <div>We have emailed your setup link to {provisionedReceipt.buyer_email}.</div>
-          </Card>
-        )}
-
-        {checkoutPkg && paymentCfg?.any_gateway_enabled && (
-          <Card className="p-5 border-amber-500/40 bg-amber-500/10 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-bold text-theme-primary flex items-center gap-2">
-                <CreditCard className="h-4 w-4 text-amber-500" /> Instant Checkout: {checkoutPkg.name}
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" variant={checkoutCycle === "monthly" ? "primary" : "outline"} onClick={() => setCheckoutCycle("monthly")}>
-                  Monthly ({formatINR(checkoutPkg.monthly_price_inr)})
-                </Button>
-                {checkoutPkg.annual_price_inr > 0 && (
-                  <Button size="sm" variant={checkoutCycle === "annual" ? "primary" : "outline"} onClick={() => setCheckoutCycle("annual")}>
-                    Annual ({formatINR(checkoutPkg.annual_price_inr)})
-                  </Button>
-                )}
-              </div>
-            </div>
-            <p className="text-xs text-theme-secondary">
-              Enter your Name, Email, and Organisation Name below, then choose a configured payment gateway:
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {paymentCfg.razorpay_enabled && (
-                <Button size="sm" variant="gold" disabled={checkoutBusy} onClick={() => startOnlineCheckout("razorpay")}>
-                  Pay via Razorpay
-                </Button>
-              )}
-              {paymentCfg.stripe_enabled && (
-                <Button size="sm" variant="primary" disabled={checkoutBusy} onClick={() => startOnlineCheckout("stripe")}>
-                  Pay via Stripe
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => setCheckoutPkg(null)}>Cancel</Button>
-            </div>
+            <div>We have emailed your password setup link to {provisionedReceipt.buyer_email}.</div>
           </Card>
         )}
 
         <Card className="p-6 space-y-4">
-          <h2 className="font-display text-xl font-bold text-theme-primary">Request Activation, Trial Provisioning, or Quotation</h2>
+          <h2 className="font-display text-xl font-bold text-theme-primary">Request Trial, Demo Walkthrough, or Custom Quotation</h2>
           {inquiryRef ? (
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-xs text-emerald-700 dark:text-emerald-300">
-              Thank you! Your inquiry reference is <strong className="font-mono">{inquiryRef}</strong>. Our onboarding desk will provision your requested package or trial workspace shortly.
+            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-xs text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                Thank you! Your inquiry reference is <strong className="font-mono">{inquiryRef}</strong>. Our onboarding desk will provision your requested trial or share a custom quotation shortly.
+              </div>
+              <Button size="sm" variant="outline" onClick={() => setInquiryRef(null)}>
+                Send Another Enquiry
+              </Button>
             </div>
           ) : (
             <form onSubmit={handleInquirySubmit} className="grid sm:grid-cols-2 gap-3">
@@ -832,12 +807,135 @@ export function BuyersPage() {
               </Select>
               <Input className="sm:col-span-2" placeholder="Tournament details, requested trial duration, or custom module needs..." value={inquiry.notes} onChange={(e) => setInquiry({ ...inquiry, notes: e.target.value })} />
               <div className="sm:col-span-2">
-                <Button type="submit" variant="gold">Request Activation / Quotation</Button>
+                <Button type="submit" variant="outline">Submit Enquiry / Request Quote</Button>
               </div>
             </form>
           )}
         </Card>
       </section>
+
+      {/* STANDALONE INSTANT PAYMENT MODAL */}
+      {checkoutPkg && paymentCfg?.any_gateway_enabled && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="checkout-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+        >
+          <Card className="w-full max-w-lg p-6 space-y-5 shadow-2xl border-amber-500/40">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                  <CreditCard className="h-3.5 w-3.5" /> Instant Self-Serve Checkout
+                </div>
+                <h2 id="checkout-modal-title" className="font-display text-xl font-bold text-theme-primary mt-0.5">
+                  {checkoutPkg.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close checkout"
+                onClick={() => setCheckoutPkg(null)}
+                className="rounded-lg p-1.5 text-theme-muted hover:bg-slate-500/15 hover:text-theme-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] p-3 text-xs">
+              <span className="font-semibold text-theme-secondary">Billing Cycle</span>
+              <div className="flex gap-2">
+                {checkoutPkg.monthly_price_inr > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkoutCycle === "monthly" ? "primary" : "outline"}
+                    onClick={() => setCheckoutCycle("monthly")}
+                  >
+                    Monthly ({formatINR(checkoutPkg.monthly_price_inr)})
+                  </Button>
+                )}
+                {checkoutPkg.annual_price_inr > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkoutCycle === "annual" ? "primary" : "outline"}
+                    onClick={() => setCheckoutCycle("annual")}
+                  >
+                    Annual ({formatINR(checkoutPkg.annual_price_inr)})
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-theme-secondary mb-1">Admin Full Name</label>
+                <Input
+                  placeholder="Your Full Name"
+                  value={checkoutBuyer.full_name}
+                  onChange={(e) => setCheckoutBuyer({ ...checkoutBuyer, full_name: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-theme-secondary mb-1">Admin / Receipt Email</label>
+                <Input
+                  type="email"
+                  placeholder="admin@club.in"
+                  value={checkoutBuyer.email}
+                  onChange={(e) => setCheckoutBuyer({ ...checkoutBuyer, email: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-theme-secondary mb-1">Organisation / Club Name</label>
+                <Input
+                  placeholder="Organisation Name"
+                  value={checkoutBuyer.organisation_name}
+                  onChange={(e) => setCheckoutBuyer({ ...checkoutBuyer, organisation_name: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-theme-secondary mb-1">Organisation Type</label>
+                <Select
+                  value={checkoutBuyer.organisation_type}
+                  onChange={(e) => setCheckoutBuyer({ ...checkoutBuyer, organisation_type: e.target.value })}
+                >
+                  <option value="village_club">Village Cricket Club</option>
+                  <option value="local_organiser">Local Tournament Organiser</option>
+                  <option value="school_college">School / College</option>
+                  <option value="academy">Cricket Academy</option>
+                  <option value="district_association">District Association</option>
+                  <option value="commercial_league">Commercial / Pro League</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-color)] pt-4">
+              <div>
+                <div className="text-[11px] uppercase text-theme-muted">Total Due Today</div>
+                <div className="font-mono text-xl font-bold text-amber-500">
+                  {formatINR(checkoutCycle === "annual" ? checkoutPkg.annual_price_inr : checkoutPkg.monthly_price_inr)}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {paymentCfg.razorpay_enabled && (
+                  <Button type="button" variant="gold" disabled={checkoutBusy} onClick={() => startOnlineCheckout("razorpay")}>
+                    {checkoutBusy ? "Preparing..." : "Pay via Razorpay"}
+                  </Button>
+                )}
+                {paymentCfg.stripe_enabled && (
+                  <Button type="button" variant="primary" disabled={checkoutBusy} onClick={() => startOnlineCheckout("stripe")}>
+                    {checkoutBusy ? "Redirecting..." : "Pay via Stripe"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }
