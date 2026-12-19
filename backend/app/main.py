@@ -15,7 +15,7 @@ from app.models import Base
 from app.models.auth import User
 from app.services.feature_registry import ensure_commercial_catalogue
 from app.services.seed import ensure_roles_and_permissions, seed_demo_data
-from app.api.routes import auth, tournaments, teams, players, auction, reports, system, subscriptions, broadcast, matches, seller, settings as settings_routes, onboarding, snapshots, operations
+from app.api.routes import auth, tournaments, teams, players, auction, reports, system, subscriptions, broadcast, matches, seller, settings as settings_routes, onboarding, snapshots, operations, payments
 
 settings = get_settings()
 configure_logging()
@@ -97,6 +97,7 @@ app.include_router(auction.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(subscriptions.router, prefix="/api")
+app.include_router(payments.router, prefix="/api")
 app.include_router(settings_routes.router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
 app.include_router(snapshots.customer_router, prefix="/api")

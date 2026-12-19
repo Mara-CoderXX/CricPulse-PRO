@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  CreditCard,
   Download,
   GitCompare,
   KeyRound,
@@ -19,6 +20,8 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { openRazorpayCheckout } from "@/lib/razorpay";
+import { formatINR } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
 import { useToastStore } from "@/stores/useToastStore";
@@ -32,7 +35,8 @@ export function SettingsPage() {
   const isAdmin = hasRole("super_admin", "org_admin", "tournament_admin", "operator");
   const isOrgAdmin = hasRole("super_admin", "org_admin");
 
-  const [tab, setTab] = useState<"profile" | "basic" | "advanced" | "snapshots" | "factory">(() =>
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState<"profile" | "basic" | "advanced" | "snapshots" | "billing" | "factory">(() =>
     isAdmin ? "basic" : "profile"
   );
 
@@ -47,6 +51,55 @@ export function SettingsPage() {
     queryFn: () => apiFetch<any>("/settings"),
     enabled: !!user && isAdmin,
   });
+
+  const { data: paymentCfg } = useQuery({
+    queryKey: ["payments-config"],
+    queryFn: () => apiFetch<any>("/payments/config"),
+    enabled: !!user && isOrgAdmin,
+  });
+
+  const { data: publicCatalogue } = useQuery({
+    queryKey: ["billing-public-catalogue"],
+    queryFn: () => apiFetch<any>("/public/catalogue"),
+    enabled: !!user && isOrgAdmin,
+  });
+
+  const { data: billingHistory = [], refetch: refetchBillingHistory } = useQuery({
+    queryKey: ["org-payment-history"],
+    queryFn: () => apiFetch<any[]>("/payments/history"),
+    enabled: !!user && isOrgAdmin,
+  });
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+
+  useEffect(() => {
+    const pStatus = searchParams.get("payment_status");
+    const prov = searchParams.get("provider");
+    const txn = searchParams.get("txn");
+    const sessId = searchParams.get("session_id");
+    if (pStatus === "success" && prov === "stripe" && txn) {
+      setTab("billing");
+      apiFetch("/payments/checkout/verify", {
+        method: "POST",
+        body: JSON.stringify({ transaction_uid: txn, provider: "stripe", stripe_session_id: sessId }),
+      })
+        .then(() => {
+          fetchEntitlements();
+          refetchBillingHistory();
+          push({ title: "Plan & Entitlements Updated!", variant: "success" });
+        })
+        .catch((err: any) => {
+          push({ title: "Payment Verification Failed", description: err.message, variant: "error" });
+        })
+        .finally(() => {
+          searchParams.delete("payment_status");
+          searchParams.delete("provider");
+          searchParams.delete("txn");
+          searchParams.delete("session_id");
+          setSearchParams(searchParams, { replace: true });
+        });
+    }
+  }, [searchParams]);
 
   // Personal Profile & Password state (all roles)
   const [profileForm, setProfileForm] = useState({
@@ -225,6 +278,59 @@ export function SettingsPage() {
       push({ title: "Reset confirmation failed", description: err.message, variant: "error" });
     } finally {
       setForgotBusy(false);
+    }
+  };
+
+  const handleSelfServeCheckout = async (
+    purchaseType: "edition" | "addon",
+    itemCode: string,
+    itemName: string,
+    cycle: "monthly" | "annual" | "one_time",
+    provider: "razorpay" | "stripe"
+  ) => {
+    setCheckoutBusy(true);
+    try {
+      const order = await apiFetch<any>("/payments/checkout/create", {
+        method: "POST",
+        body: JSON.stringify({
+          purchase_type: purchaseType,
+          item_code: itemCode,
+          billing_cycle: cycle,
+          provider,
+        }),
+      });
+      if (provider === "stripe" && order.checkout_url) {
+        window.location.href = order.checkout_url;
+        return;
+      }
+      if (provider === "razorpay") {
+        await openRazorpayCheckout({
+          keyId: order.razorpay_key_id,
+          orderId: order.razorpay_order_id,
+          amountPaise: order.amount_paise,
+          description: `${itemName} (${cycle})`,
+          prefillName: user?.full_name,
+          prefillEmail: user?.email,
+          onSuccess: async (rzpPayload) => {
+            await apiFetch("/payments/checkout/verify", {
+              method: "POST",
+              body: JSON.stringify({
+                transaction_uid: order.transaction_uid,
+                provider: "razorpay",
+                ...rzpPayload,
+              }),
+            });
+            await fetchEntitlements();
+            await refetchBillingHistory();
+            push({ title: `${itemName} Activated!`, variant: "success" });
+          },
+          onError: (msg) => push({ title: "Checkout Notice", description: msg, variant: "info" }),
+        });
+      }
+    } catch (err: any) {
+      push({ title: "Checkout Failed", description: err.message, variant: "error" });
+    } finally {
+      setCheckoutBusy(false);
     }
   };
 
@@ -496,9 +602,14 @@ export function SettingsPage() {
           </>
         )}
         {isOrgAdmin && (
-          <Button size="sm" variant={tab === "factory" ? "primary" : "ghost"} onClick={() => setTab("factory")}>
-            <Lock className="h-3.5 w-3.5" /> Customer Factory Settings
-          </Button>
+          <>
+            <Button size="sm" variant={tab === "billing" ? "primary" : "ghost"} onClick={() => setTab("billing")}>
+              <CreditCard className="h-3.5 w-3.5" /> Billing &amp; Plan
+            </Button>
+            <Button size="sm" variant={tab === "factory" ? "primary" : "ghost"} onClick={() => setTab("factory")}>
+              <Lock className="h-3.5 w-3.5" /> Customer Factory Settings
+            </Button>
+          </>
         )}
       </div>
 
@@ -1004,6 +1115,155 @@ export function SettingsPage() {
                 </div>
               ))}
             </div>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 4: BILLING & PLAN UPGRADES (ORG ADMIN) */}
+      {isOrgAdmin && tab === "billing" && (
+        <div className="space-y-6">
+          <Card className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold uppercase text-theme-primary flex items-center gap-2">
+                  <CreditCard className="h-5 w-5 text-amber-500" /> Subscription, Upgrades &amp; Add-Ons
+                </h2>
+                <p className="text-xs text-theme-muted mt-1">
+                  Active Plan: <strong className="text-sky-500">{entitlements?.edition?.name || "Active"}</strong> ·{" "}
+                  {entitlements?.days_remaining ?? 0} day(s) remaining
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant={billingCycle === "monthly" ? "primary" : "outline"} onClick={() => setBillingCycle("monthly")}>
+                  Monthly Billing
+                </Button>
+                <Button size="sm" variant={billingCycle === "annual" ? "primary" : "outline"} onClick={() => setBillingCycle("annual")}>
+                  Annual Billing
+                </Button>
+              </div>
+            </div>
+
+            {!paymentCfg?.any_gateway_enabled && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-300">
+                Online checkout gateways (Razorpay / Stripe) are not configured on this server yet. Contact your Seller Administrator or submit a request via{" "}
+                <Link to="/buyers#contact-sales" className="underline font-semibold">/buyers</Link>.
+              </div>
+            )}
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(publicCatalogue?.editions || []).map((ed: any) => {
+                const price = billingCycle === "annual" ? ed.annual_price_inr : ed.monthly_price_inr;
+                const isCurrent = entitlements?.edition?.code === ed.code;
+                return (
+                  <div key={ed.code} className="surface-inset rounded-xl p-4 flex flex-col justify-between space-y-3 text-xs">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-theme-primary">{ed.name}</span>
+                        {isCurrent && <Badge variant="live">Current</Badge>}
+                      </div>
+                      <div className="font-mono text-lg font-bold text-amber-500 mt-1">
+                        {price > 0 ? formatINR(price) : ed.price_tag_label || "Custom"}
+                      </div>
+                      <p className="text-theme-muted mt-1">{ed.customer_description || ed.description}</p>
+                    </div>
+                    {paymentCfg?.any_gateway_enabled && price > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {paymentCfg.razorpay_enabled && (
+                          <Button
+                            size="sm"
+                            variant={isCurrent ? "outline" : "gold"}
+                            disabled={checkoutBusy}
+                            onClick={() => handleSelfServeCheckout("edition", ed.code, ed.name, billingCycle, "razorpay")}
+                          >
+                            {isCurrent ? "Renew (Razorpay)" : "Razorpay"}
+                          </Button>
+                        )}
+                        {paymentCfg.stripe_enabled && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={checkoutBusy}
+                            onClick={() => handleSelfServeCheckout("edition", ed.code, ed.name, billingCycle, "stripe")}
+                          >
+                            Stripe
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {(publicCatalogue?.addons?.length ?? 0) > 0 && (
+              <div className="border-t border-[var(--border-color)] pt-4 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-theme-muted">Add-On Modules</div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {(publicCatalogue?.addons || []).map((ad: any) => {
+                    const price = billingCycle === "annual" ? ad.annual_price_inr : ad.monthly_price_inr;
+                    return (
+                      <div key={ad.code} className="surface-inset rounded-lg p-3 text-xs space-y-2">
+                        <div className="flex justify-between font-semibold text-theme-primary">
+                          <span>{ad.name}</span>
+                          <span className="font-mono text-indigo-400">{formatINR(price)}</span>
+                        </div>
+                        <p className="text-theme-muted">{ad.description}</p>
+                        {paymentCfg?.any_gateway_enabled && price > 0 && (
+                          <div className="flex gap-1.5">
+                            {paymentCfg.razorpay_enabled && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={checkoutBusy}
+                                onClick={() => handleSelfServeCheckout("addon", ad.code, ad.name, billingCycle, "razorpay")}
+                              >
+                                Add via Razorpay
+                              </Button>
+                            )}
+                            {paymentCfg.stripe_enabled && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={checkoutBusy}
+                                onClick={() => handleSelfServeCheckout("addon", ad.code, ad.name, billingCycle, "stripe")}
+                              >
+                                Add via Stripe
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-6 space-y-3">
+            <h3 className="font-display text-base font-bold uppercase text-theme-primary">Organisation Payment History</h3>
+            {billingHistory.length === 0 ? (
+              <p className="text-xs text-theme-muted">No online transactions for your organisation yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border-color)] uppercase text-theme-muted">
+                    <tr><th className="p-2">Reference</th><th className="p-2">Item</th><th className="p-2">Provider</th><th className="p-2">Amount</th><th className="p-2">Status</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-color)]">
+                    {billingHistory.map((h: any) => (
+                      <tr key={h.transaction_uid}>
+                        <td className="p-2 font-mono">{h.transaction_uid}</td>
+                        <td className="p-2 font-semibold text-theme-primary">{h.item_name} ({h.billing_cycle})</td>
+                        <td className="p-2 uppercase font-mono">{h.provider}</td>
+                        <td className="p-2 font-mono">{formatINR(h.amount_inr)}</td>
+                        <td className="p-2 uppercase font-semibold">{h.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
         </div>
       )}

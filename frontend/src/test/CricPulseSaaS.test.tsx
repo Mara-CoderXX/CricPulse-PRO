@@ -585,4 +585,87 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
       expect(useAuthStore.getState().token).toBe("oauth-jwt");
     });
   });
+
+  it("renders Billing & Plan upgrades and org payment history for org_admin", async () => {
+    useAuthStore.setState({
+      token: "org-admin-tok",
+      user: {
+        id: 1,
+        email: "admin@club.in",
+        username: "admin",
+        full_name: "Club Admin",
+        role_name: "org_admin",
+        role_display_name: "Organisation Admin",
+        permissions: ["*"],
+        is_active: true,
+        is_verified: true,
+        organisation_id: 1,
+        organisation_name: "Village XI",
+        interface_mode: "simple",
+        onboarding_completed: true,
+        created_at: new Date().toISOString(),
+      },
+    });
+    useEntitlementStore.setState({
+      interfaceMode: "simple",
+      entitlements: {
+        organisation_id: 1,
+        organisation_name: "Village XI",
+        organisation_status: "active",
+        subscription_status: "active",
+        is_active: true,
+        days_remaining: 25,
+        edition: { code: "starter", name: "CricPulse Starter", support_level: "community" },
+        active_addons: [],
+        enabled_features: ["core_tournament"],
+        limits: { max_active_tournaments: 1, max_teams_per_tournament: 8, max_players_per_tournament: 120, max_users: 5 },
+        usage: { active_tournaments: 1, max_teams_in_any_tournament: 4, max_players_in_any_tournament: 40, users: 2 },
+        warnings: [],
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/payments/config")) {
+          return new Response(
+            JSON.stringify({ razorpay_enabled: true, razorpay_key_id: "rzp_test_1", stripe_enabled: true, any_gateway_enabled: true, currency: "INR" }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/public/catalogue")) {
+          return new Response(
+            JSON.stringify({
+              editions: [{ code: "league", name: "CricPulse League", monthly_price_inr: 2999, annual_price_inr: 29990, description: "Multi-team leagues" }],
+              addons: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/payments/history")) {
+          return new Response(
+            JSON.stringify([{ transaction_uid: "PAY-ABC123", item_name: "CricPulse League", billing_cycle: "monthly", provider: "razorpay", amount_inr: 2999, status: "paid" }]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={makeQC()}>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(screen.getByText(/Billing & Plan/i));
+    await waitFor(() => {
+      expect(screen.getByText(/Subscription, Upgrades & Add-Ons/i)).toBeInTheDocument();
+      expect(screen.getByText("PAY-ABC123")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Razorpay$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Stripe$/i })).toBeInTheDocument();
+    });
+  });
 });

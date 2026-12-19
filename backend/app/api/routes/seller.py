@@ -39,6 +39,7 @@ from app.models.commercial import (
     Feature,
     OrganisationAddon,
     OrganisationSubscription,
+    PaymentTransaction,
 )
 from app.models.seller import GlobalConfig, SalesInquiry, SellerAdmin, SellerAuditLog, SellerSession
 from app.models.system import AuditLog
@@ -525,6 +526,9 @@ def seller_overview(seller: SellerAdmin = Depends(get_current_seller), db: Sessi
 
     recent_logs = db.query(SellerAuditLog).order_by(SellerAuditLog.id.desc()).limit(15).all()
     new_inquiries_count = db.query(SalesInquiry).filter(SalesInquiry.status == "new").count()
+    paid_txns = db.query(PaymentTransaction).filter(PaymentTransaction.status == "paid").all()
+    total_revenue_inr = round(sum(int(t.amount_paise or 0) for t in paid_txns) / 100.0, 2)
+    gw_integrated = settings.any_payment_gateway_configured
     return {
         "total_customers": len(orgs),
         "active_customers": sum(1 for o in orgs if o.status == "active"),
@@ -535,8 +539,16 @@ def seller_overview(seller: SellerAdmin = Depends(get_current_seller), db: Sessi
         "new_inquiries_count": new_inquiries_count,
         "edition_distribution": ed_dist,
         "addon_distribution": addon_dist,
-        "payment_provider_integrated": False,
-        "revenue_note": "No live payment gateway integrated; showing subscription & entitlement telemetry only.",
+        "payment_provider_integrated": gw_integrated,
+        "razorpay_configured": settings.razorpay_configured,
+        "stripe_configured": settings.stripe_configured,
+        "total_revenue_inr": total_revenue_inr,
+        "paid_transactions_count": len(paid_txns),
+        "revenue_note": (
+            f"Verified gateway revenue: ₹{total_revenue_inr:,.2f} across {len(paid_txns)} settled transaction(s)."
+            if (gw_integrated or paid_txns)
+            else "No live payment gateway integrated; showing subscription & entitlement telemetry only."
+        ),
         "system_health": {"database": "ok", "seller_mfa_enabled": seller.mfa_enabled},
         "recent_activities": [
             {
@@ -1133,6 +1145,42 @@ def seller_email_status(seller: SellerAdmin = Depends(get_current_seller), db: S
     return get_email_transport_status(db)
 
 
+@router.get("/payments")
+def seller_list_payments(seller: SellerAdmin = Depends(get_current_seller), db: Session = Depends(get_db)):
+    rows = (
+        db.query(PaymentTransaction)
+        .options(joinedload(PaymentTransaction.edition), joinedload(PaymentTransaction.addon))
+        .order_by(PaymentTransaction.id.desc())
+        .limit(200)
+        .all()
+    )
+    paid_total = round(sum(int(r.amount_paise or 0) for r in rows if r.status == "paid") / 100.0, 2)
+    return {
+        "razorpay_configured": settings.razorpay_configured,
+        "stripe_configured": settings.stripe_configured,
+        "total_paid_inr": paid_total,
+        "items": [
+            {
+                "id": r.id,
+                "transaction_uid": r.transaction_uid,
+                "organisation_id": r.organisation_id,
+                "organisation_name": r.organisation_name,
+                "buyer_email": r.buyer_email,
+                "purchase_type": r.purchase_type,
+                "item_name": r.edition.name if r.edition else (r.addon.name if r.addon else "Subscription"),
+                "billing_cycle": r.billing_cycle,
+                "provider": r.provider,
+                "amount_inr": round(int(r.amount_paise or 0) / 100.0, 2),
+                "status": r.status,
+                "provider_payment_id": r.provider_payment_id,
+                "paid_at": r.paid_at.isoformat() if r.paid_at else None,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ],
+    }
+
+
 @router.post("/email-status/test")
 def seller_send_test_email(
     payload: SellerTestEmailRequest,
@@ -1527,6 +1575,42 @@ class SellerTestEmailRequest(BaseModel):
 @router.get("/email-status")
 def seller_email_status(seller: SellerAdmin = Depends(get_current_seller), db: Session = Depends(get_db)):
     return get_email_transport_status(db)
+
+
+@router.get("/payments")
+def seller_list_payments(seller: SellerAdmin = Depends(get_current_seller), db: Session = Depends(get_db)):
+    rows = (
+        db.query(PaymentTransaction)
+        .options(joinedload(PaymentTransaction.edition), joinedload(PaymentTransaction.addon))
+        .order_by(PaymentTransaction.id.desc())
+        .limit(200)
+        .all()
+    )
+    paid_total = round(sum(int(r.amount_paise or 0) for r in rows if r.status == "paid") / 100.0, 2)
+    return {
+        "razorpay_configured": settings.razorpay_configured,
+        "stripe_configured": settings.stripe_configured,
+        "total_paid_inr": paid_total,
+        "items": [
+            {
+                "id": r.id,
+                "transaction_uid": r.transaction_uid,
+                "organisation_id": r.organisation_id,
+                "organisation_name": r.organisation_name,
+                "buyer_email": r.buyer_email,
+                "purchase_type": r.purchase_type,
+                "item_name": r.edition.name if r.edition else (r.addon.name if r.addon else "Subscription"),
+                "billing_cycle": r.billing_cycle,
+                "provider": r.provider,
+                "amount_inr": round(int(r.amount_paise or 0) / 100.0, 2),
+                "status": r.status,
+                "provider_payment_id": r.provider_payment_id,
+                "paid_at": r.paid_at.isoformat() if r.paid_at else None,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.post("/email-status/test")

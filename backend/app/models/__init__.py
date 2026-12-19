@@ -73,6 +73,7 @@ from app.models.commercial import (
     OrganisationAddon,
     CustomEntitlement,
     UsageCounter,
+    PaymentTransaction,
 )
 from app.models.seller import (
     SellerAdmin,
@@ -130,6 +131,7 @@ __all__ = [
     "OrganisationAddon",
     "CustomEntitlement",
     "UsageCounter",
+    "PaymentTransaction",
     "SellerAdmin",
     "SellerSession",
     "SellerAuditLog",

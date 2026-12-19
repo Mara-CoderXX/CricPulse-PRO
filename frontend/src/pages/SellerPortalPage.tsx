@@ -95,6 +95,12 @@ export function SellerPortalPage() {
     email_from?: string;
     recent_emails?: any[];
   } | null>(null);
+  const [sellerPayments, setSellerPayments] = useState<{
+    razorpay_configured?: boolean;
+    stripe_configured?: boolean;
+    total_paid_inr?: number;
+    items?: any[];
+  } | null>(null);
   const [testEmailTo, setTestEmailTo] = useState("");
   const [snapName, setSnapName] = useState("");
 
@@ -173,7 +179,7 @@ export function SellerPortalPage() {
 
   const loadAll = async (tok: string) => {
     try {
-      const [me, ov, custs, eds, feats, ads, gc, logs, snaps, inqs, eml] = await Promise.all([
+      const [me, ov, custs, eds, feats, ads, gc, logs, snaps, inqs, eml, pays] = await Promise.all([
         sellerFetch("/auth/me", tok),
         sellerFetch("/overview", tok),
         sellerFetch(`/customers?search=${encodeURIComponent(custSearch)}&edition_code=${encodeURIComponent(custEditionFilter)}&status_filter=${encodeURIComponent(custStatusFilter)}`, tok),
@@ -185,6 +191,7 @@ export function SellerPortalPage() {
         sellerFetch("/snapshots", tok).catch(() => []),
         sellerFetch("/inquiries", tok).catch(() => ({ new_count: 0, items: [] })),
         sellerFetch("/email-status", tok).catch(() => null),
+        sellerFetch("/payments", tok).catch(() => null),
       ]);
       setSellerUser(me);
       setOverview(ov);
@@ -197,6 +204,7 @@ export function SellerPortalPage() {
       setPlatformSnapshots(snaps || []);
       setInquiries(inqs || { new_count: 0, items: [] });
       setEmailStatus(eml);
+      setSellerPayments(pays);
     } catch (err: any) {
       if (err.status === 401 || err.status === 403) {
         window.localStorage?.removeItem("cricpulse_seller_token");
@@ -569,6 +577,14 @@ export function SellerPortalPage() {
                     <div className={`mt-1 font-mono text-2xl font-bold ${color}`}>{val}</div>
                   </Card>
                 ))}
+                {(overview.payment_provider_integrated || (overview.paid_transactions_count ?? 0) > 0) && (
+                  <Card className="p-4">
+                    <div className="text-[11px] uppercase text-theme-muted">Verified Revenue</div>
+                    <div className="mt-1 font-mono text-2xl font-bold text-emerald-500">
+                      {formatINR(overview.total_revenue_inr || 0)}
+                    </div>
+                  </Card>
+                )}
               </div>
 
               <div className="grid gap-6 lg:grid-cols-2">
@@ -626,30 +642,66 @@ export function SellerPortalPage() {
           )}
 
           {tab === "subscriptions" && (
-            <Card className="p-5 space-y-4">
-              <h2 className="font-display text-lg font-bold uppercase text-theme-primary">Customer Subscriptions</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--border-color)] uppercase text-theme-muted">
-                    <tr><th className="p-2.5">Organisation</th><th className="p-2.5">Package</th><th className="p-2.5">Cycle</th><th className="p-2.5">Status</th><th className="p-2.5">Days Left</th><th className="p-2.5 text-right">Manage</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-color)]">
-                    {customers.map((c) => (
-                      <tr key={c.id}>
-                        <td className="p-2.5 font-semibold text-theme-primary">{c.name}</td>
-                        <td className="p-2.5">{c.edition?.name || "None"}</td>
-                        <td className="p-2.5 uppercase">{c.billing_cycle || "monthly"}</td>
-                        <td className="p-2.5"><StatusPill status={c.subscription_status} /></td>
-                        <td className="p-2.5 font-mono">{c.days_remaining}d</td>
-                        <td className="p-2.5 text-right">
-                          <Button size="sm" variant="outline" onClick={() => inspectCustomer(c.id, "customer_detail", "subscription")}>Manage Agreement</Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+            <div className="space-y-6">
+              <Card className="p-5 space-y-4">
+                <h2 className="font-display text-lg font-bold uppercase text-theme-primary">Customer Subscriptions</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--border-color)] uppercase text-theme-muted">
+                      <tr><th className="p-2.5">Organisation</th><th className="p-2.5">Package</th><th className="p-2.5">Cycle</th><th className="p-2.5">Status</th><th className="p-2.5">Days Left</th><th className="p-2.5 text-right">Manage</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-color)]">
+                      {customers.map((c) => (
+                        <tr key={c.id}>
+                          <td className="p-2.5 font-semibold text-theme-primary">{c.name}</td>
+                          <td className="p-2.5">{c.edition?.name || "None"}</td>
+                          <td className="p-2.5 uppercase">{c.billing_cycle || "monthly"}</td>
+                          <td className="p-2.5"><StatusPill status={c.subscription_status} /></td>
+                          <td className="p-2.5 font-mono">{c.days_remaining}d</td>
+                          <td className="p-2.5 text-right">
+                            <Button size="sm" variant="outline" onClick={() => inspectCustomer(c.id, "customer_detail", "subscription")}>Manage Agreement</Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+
+              <Card className="p-5 space-y-4">
+                <div>
+                  <h2 className="font-display text-lg font-bold uppercase text-theme-primary">Gateway &amp; Payment Ledger</h2>
+                  <p className="text-xs text-theme-muted">
+                    Razorpay: <strong>{sellerPayments?.razorpay_configured ? "Configured" : "Not Set"}</strong> · Stripe:{" "}
+                    <strong>{sellerPayments?.stripe_configured ? "Configured" : "Not Set"}</strong> · Settled Revenue:{" "}
+                    <strong className="font-mono text-emerald-500">{formatINR(sellerPayments?.total_paid_inr || 0)}</strong>
+                  </p>
+                </div>
+                {(sellerPayments?.items?.length ?? 0) === 0 ? (
+                  <p className="text-xs text-theme-muted py-4 text-center">No checkout transactions recorded yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[var(--border-color)] uppercase text-theme-muted">
+                        <tr><th className="p-2">Ref</th><th className="p-2">Organisation</th><th className="p-2">Item</th><th className="p-2">Gateway</th><th className="p-2">Amount</th><th className="p-2">Status</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-color)]">
+                        {(sellerPayments?.items || []).map((tx: any) => (
+                          <tr key={tx.transaction_uid}>
+                            <td className="p-2 font-mono">{tx.transaction_uid}</td>
+                            <td className="p-2 font-semibold text-theme-primary">{tx.organisation_name || tx.buyer_email}</td>
+                            <td className="p-2">{tx.item_name} ({tx.billing_cycle})</td>
+                            <td className="p-2 uppercase font-mono">{tx.provider}</td>
+                            <td className="p-2 font-mono">{formatINR(tx.amount_inr)}</td>
+                            <td className="p-2"><StatusPill status={tx.status === "paid" ? "approved" : tx.status === "failed" ? "rejected" : "pending"} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            </div>
           )}
 
           {tab === "entitlements" && (
