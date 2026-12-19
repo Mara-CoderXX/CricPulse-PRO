@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import re
 import secrets
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 import uuid
 import httpx
 from fastapi import HTTPException
@@ -52,10 +52,12 @@ def compute_item_amount_paise(
     if purchase_type == "addon":
         if not addon or not addon.is_active:
             raise HTTPException(status_code=404, detail="Add-on not available for purchase")
-        if billing_cycle == "one_time":
+        if addon.billing_type == "one_time":
+            raw_price = addon.one_time_price_inr or addon.monthly_price_inr
+        elif billing_cycle == "one_time":
             raw_price = addon.one_time_price_inr or addon.monthly_price_inr
         elif billing_cycle == "annual":
-            raw_price = addon.annual_price_inr
+            raw_price = addon.annual_price_inr or addon.monthly_price_inr
         else:
             raw_price = addon.monthly_price_inr
         paise = int((Decimal(str(raw_price or 0)) * Decimal("100")).quantize(Decimal("1")))
@@ -64,6 +66,153 @@ def compute_item_amount_paise(
         return paise
 
     raise HTTPException(status_code=400, detail="Unsupported purchase_type")
+
+
+def evaluate_and_price_cart(
+    db: Session,
+    edition_code: Optional[str],
+    addon_codes: List[str],
+    billing_cycle: str,
+    organisation_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Validate cart rules: at most 1 base edition, unique non-redundant add-ons, feature overlap notices, and dependencies."""
+    cleaned_edition = edition_code.strip() if edition_code and edition_code.strip() else None
+    cleaned_addons = [c.strip() for c in (addon_codes or []) if c and c.strip()]
+
+    if not cleaned_edition and not cleaned_addons:
+        raise HTTPException(status_code=400, detail="Cart is empty. Select a plan or at least one add-on.")
+    if organisation_id is None and not cleaned_edition:
+        raise HTTPException(status_code=400, detail="New organisations must select a base package edition in their cart.")
+    if len(cleaned_addons) != len(set(cleaned_addons)):
+        raise HTTPException(status_code=400, detail="Duplicate add-ons are not allowed in the same cart.")
+
+    feature_rows = db.query(Feature).filter(Feature.is_retired == False).all()
+    feature_map = {f.key: f for f in feature_rows}
+
+    active_features: Set[str] = set()
+    active_addon_codes: Set[str] = set()
+    if organisation_id is not None:
+        ent = evaluate_organisation_entitlements(db, organisation_id)
+        active_addon_codes = set(ent.get("active_addons") or [])
+        if not cleaned_edition:
+            active_features = set(ent.get("enabled_features") or [])
+
+    items: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    total_paise = 0
+
+    edition_obj: Optional[Edition] = None
+    edition_features: Set[str] = set()
+    if cleaned_edition:
+        edition_obj = (
+            db.query(Edition)
+            .options(joinedload(Edition.edition_features).joinedload(EditionFeature.feature))
+            .filter(Edition.code == cleaned_edition)
+            .first()
+        )
+        ed_paise = compute_item_amount_paise(db, "edition", edition_obj, None, billing_cycle)
+        edition_features = {
+            ef.feature.key for ef in edition_obj.edition_features if ef.feature and ef.feature.is_active
+        }
+        total_paise += ed_paise
+        items.append(
+            {
+                "type": "edition",
+                "code": edition_obj.code,
+                "name": edition_obj.name,
+                "billing_cycle": billing_cycle,
+                "amount_paise": ed_paise,
+                "amount_inr": float(Decimal(ed_paise) / Decimal("100")),
+                "feature_keys": sorted(edition_features),
+            }
+        )
+
+    covered_features: Set[str] = set(active_features) | set(edition_features)
+    addon_objs: List[Addon] = []
+
+    for ad_code in cleaned_addons:
+        addon = (
+            db.query(Addon)
+            .options(joinedload(Addon.addon_features).joinedload(AddonFeature.feature))
+            .filter(Addon.code == ad_code)
+            .first()
+        )
+        if not addon or not addon.is_active:
+            raise HTTPException(status_code=404, detail=f"Add-on '{ad_code}' not available")
+        if ad_code in active_addon_codes:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "ADDON_ALREADY_ACTIVE",
+                    "message": f"'{addon.name}' is already active on your organisation.",
+                },
+            )
+
+        ad_feats = {af.feature.key for af in addon.addon_features if af.feature and af.feature.is_active}
+        overlap = sorted(ad_feats & covered_features)
+        new_feats = sorted(ad_feats - covered_features)
+
+        if ad_feats and not new_feats:
+            source_hint = f"{edition_obj.name}" if edition_obj and ad_feats.issubset(edition_features) else "your active plan or other cart items"
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "REDUNDANT_OVERLAP",
+                    "message": f"'{addon.name}' is redundant because all of its features ({', '.join(overlap)}) are already included in {source_hint}.",
+                    "overlapping_features": overlap,
+                },
+            )
+
+        if overlap:
+            warnings.append(
+                f"Overlap notice for '{addon.name}': {', '.join(overlap)} already covered; purchasing unlocks {', '.join(new_feats)}."
+            )
+
+        effective_cycle = "one_time" if addon.billing_type == "one_time" else billing_cycle
+        ad_paise = compute_item_amount_paise(db, "addon", None, addon, effective_cycle)
+        total_paise += ad_paise
+        covered_features |= ad_feats
+        addon_objs.append(addon)
+        items.append(
+            {
+                "type": "addon",
+                "code": addon.code,
+                "name": addon.name,
+                "billing_cycle": effective_cycle,
+                "amount_paise": ad_paise,
+                "amount_inr": float(Decimal(ad_paise) / Decimal("100")),
+                "feature_keys": sorted(ad_feats),
+                "overlapping_features": overlap,
+            }
+        )
+
+    # Check feature + add-on dependencies across the combined cart + existing plan
+    deps_ok, missing_map = validate_feature_dependencies(covered_features, feature_map)
+    for ad in addon_objs:
+        req_deps = [d for d in (ad.dependencies_json or []) if d not in covered_features]
+        if req_deps:
+            deps_ok = False
+            missing_map[ad.name] = req_deps
+
+    if not deps_ok:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "MISSING_CART_DEPENDENCIES",
+                "message": "Your cart is missing required base features for one or more add-ons.",
+                "missing_dependencies": missing_map,
+            },
+        )
+
+    return {
+        "total_paise": total_paise,
+        "total_inr": float(Decimal(total_paise) / Decimal("100")),
+        "billing_cycle": billing_cycle,
+        "items": items,
+        "warnings": warnings,
+        "edition": edition_obj,
+        "addons": addon_objs,
+    }
 
 
 def validate_addon_prerequisites_for_org(db: Session, organisation_id: int, addon: Addon) -> None:
@@ -318,6 +467,7 @@ def fulfill_paid_transaction(
 
     edition = db.query(Edition).filter(Edition.id == txn.edition_id).first() if txn.edition_id else None
     addon = db.query(Addon).filter(Addon.id == txn.addon_id).first() if txn.addon_id else None
+    cart_items = list((txn.metadata_json or {}).get("cart_items") or [])
 
     if txn.organisation_id is None:
         if not edition:
@@ -340,9 +490,8 @@ def fulfill_paid_transaction(
                 inq.status = "provisioned"
                 inq.handled_at = now
 
-    duration_days = 365 if txn.billing_cycle == "annual" else 30
-
-    if txn.purchase_type in {"edition", "renewal"} and edition:
+    def _apply_edition(ed_obj: Edition, cycle: str) -> None:
+        dur_days = 365 if cycle == "annual" else 30
         latest_sub = (
             db.query(OrganisationSubscription)
             .filter(OrganisationSubscription.organisation_id == txn.organisation_id)
@@ -350,15 +499,15 @@ def fulfill_paid_transaction(
             .first()
         )
         base_start = now
-        if latest_sub and latest_sub.status == "active" and latest_sub.edition_id == edition.id:
+        if latest_sub and latest_sub.status == "active" and latest_sub.edition_id == ed_obj.id:
             exp = latest_sub.expires_at.replace(tzinfo=timezone.utc) if latest_sub.expires_at.tzinfo is None else latest_sub.expires_at
             if exp > now:
                 base_start = exp
 
-        new_exp = base_start + timedelta(days=duration_days)
-        if latest_sub and latest_sub.edition_id == edition.id:
+        new_exp = base_start + timedelta(days=dur_days)
+        if latest_sub and latest_sub.edition_id == ed_obj.id:
             latest_sub.status = "active"
-            latest_sub.billing_cycle = txn.billing_cycle
+            latest_sub.billing_cycle = cycle
             latest_sub.expires_at = new_exp
             latest_sub.grace_ends_at = None
         else:
@@ -368,27 +517,29 @@ def fulfill_paid_transaction(
             db.add(
                 OrganisationSubscription(
                     organisation_id=txn.organisation_id,
-                    edition_id=edition.id,
-                    billing_cycle=txn.billing_cycle,
+                    edition_id=ed_obj.id,
+                    billing_cycle=cycle,
                     status="active",
                     started_at=now,
                     expires_at=new_exp,
-                    grandfathered_limits_json=dict(edition.limits_json or {}),
+                    grandfathered_limits_json=dict(ed_obj.limits_json or {}),
                     seller_override_limits_json=override_limits,
                     notes=f"Online checkout {txn.transaction_uid} ({txn.provider})",
                 )
             )
-    elif txn.purchase_type == "addon" and addon:
+
+    def _apply_addon(ad_obj: Addon, cycle: str) -> None:
+        dur_days = 365 if cycle == "annual" else 30
         existing_addon = (
             db.query(OrganisationAddon)
             .filter(
                 OrganisationAddon.organisation_id == txn.organisation_id,
-                OrganisationAddon.addon_id == addon.id,
+                OrganisationAddon.addon_id == ad_obj.id,
                 OrganisationAddon.status == "active",
             )
             .first()
         )
-        addon_exp = None if txn.billing_cycle == "one_time" else now + timedelta(days=duration_days)
+        addon_exp = None if cycle == "one_time" else now + timedelta(days=dur_days)
         if existing_addon:
             if addon_exp:
                 existing_addon.expires_at = addon_exp
@@ -396,7 +547,7 @@ def fulfill_paid_transaction(
             db.add(
                 OrganisationAddon(
                     organisation_id=txn.organisation_id,
-                    addon_id=addon.id,
+                    addon_id=ad_obj.id,
                     source="purchased",
                     status="active",
                     starts_at=now,
@@ -404,6 +555,28 @@ def fulfill_paid_transaction(
                     notes=f"Checkout {txn.transaction_uid} ({txn.provider})",
                 )
             )
+
+    settled_names: List[str] = []
+    if cart_items:
+        # Apply edition first so subscription state is fresh, then all add-ons
+        for ci in cart_items:
+            if ci.get("type") == "edition":
+                ed_item = db.query(Edition).filter(Edition.code == ci.get("code")).first()
+                if ed_item:
+                    _apply_edition(ed_item, str(ci.get("billing_cycle") or txn.billing_cycle))
+                    settled_names.append(ed_item.name)
+        for ci in cart_items:
+            if ci.get("type") == "addon":
+                ad_item = db.query(Addon).filter(Addon.code == ci.get("code")).first()
+                if ad_item:
+                    _apply_addon(ad_item, str(ci.get("billing_cycle") or txn.billing_cycle))
+                    settled_names.append(ad_item.name)
+    elif txn.purchase_type in {"edition", "renewal"} and edition:
+        _apply_edition(edition, txn.billing_cycle)
+        settled_names.append(edition.name)
+    elif txn.purchase_type == "addon" and addon:
+        _apply_addon(addon, txn.billing_cycle)
+        settled_names.append(addon.name)
 
     log_audit(
         db,
@@ -429,7 +602,7 @@ def fulfill_paid_transaction(
         "organisation_id": txn.organisation_id,
         "status": "paid",
         "amount_inr": float(Decimal(txn.amount_paise) / Decimal("100")),
-        "item_name": edition.name if edition else (addon.name if addon else "Subscription"),
+        "item_name": " + ".join(settled_names) if settled_names else (edition.name if edition else (addon.name if addon else "Subscription")),
         "buyer_email": txn.buyer_email or created_org_admin_email,
         "buyer_name": txn.buyer_name or created_org_admin_name or "Customer",
         "created_org_name": created_org_name,

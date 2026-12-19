@@ -212,3 +212,113 @@ def test_razorpay_and_stripe_checkout_verify_webhook_idempotency_and_seller_reve
     s_pays = client.get("/api/seller/payments", headers=s_headers)
     assert s_pays.status_code == 200
     assert len(s_pays.json()["items"]) == 2
+
+
+def test_smart_cart_overlap_dependencies_and_multi_item_checkout(client, monkeypatch):
+    from app.api.routes import payments as pay_routes
+    from app.services import payments as pay_svc
+
+    monkeypatch.setattr(pay_routes.settings, "RAZORPAY_KEY_ID", "rzp_test_cart")
+    monkeypatch.setattr(pay_routes.settings, "RAZORPAY_KEY_SECRET", "rzp_cart_secret")
+
+    class FakeResp:
+        def __init__(self, payload, status_code=200):
+            self._payload = payload
+            self.status_code = status_code
+            self.text = json.dumps(payload)
+
+        def json(self):
+            return self._payload
+
+    order_seq = {"n": 100}
+
+    def fake_post(url, auth=None, headers=None, json=None, data=None, timeout=10.0):
+        order_seq["n"] += 1
+        return FakeResp({"id": f"order_cart_{order_seq['n']}", "amount": json["amount"], "currency": "INR"})
+
+    monkeypatch.setattr(pay_svc.httpx, "post", fake_post)
+
+    # 1. Public cart rejects 100% redundant add-on (bidding_broadcast already includes broadcast_studio)
+    red_res = client.post(
+        "/api/payments/public/cart/preview",
+        json={
+            "edition_code": "bidding_broadcast",
+            "addon_codes": ["addon_broadcast_studio"],
+            "billing_cycle": "monthly",
+        },
+    )
+    assert red_res.status_code == 400
+    assert red_res.json()["detail"]["code"] == "REDUNDANT_OVERLAP"
+
+    # 2. Public cart rejects missing prerequisite (bidding_only + OBS without Broadcast Studio)
+    dep_res = client.post(
+        "/api/payments/public/cart/preview",
+        json={
+            "edition_code": "bidding_only",
+            "addon_codes": ["addon_obs_integration"],
+            "billing_cycle": "monthly",
+        },
+    )
+    assert dep_res.status_code == 400
+    assert dep_res.json()["detail"]["code"] == "MISSING_CART_DEPENDENCIES"
+
+    # 3. Public cart warns on partial overlap (match_only includes advanced_reports; financial suite adds sponsor_manager & financial_suite)
+    warn_res = client.post(
+        "/api/payments/public/cart/preview",
+        json={
+            "edition_code": "match_only",
+            "addon_codes": ["addon_financial_suite"],
+            "billing_cycle": "monthly",
+        },
+    )
+    assert warn_res.status_code == 200, warn_res.text
+    warn_data = warn_res.json()
+    assert len(warn_data["items"]) == 2
+    assert len(warn_data["warnings"]) == 1
+    assert "Overlap notice" in warn_data["warnings"][0]
+
+    # 4. Multi-item public checkout: Bidding Only + Broadcast Studio + OBS Integration (valid stacked dependencies!)
+    cart_order = client.post(
+        "/api/payments/public/cart/checkout/create",
+        json={
+            "buyer_name": "Kiran Patel",
+            "buyer_email": "kiran@cartclub.in",
+            "organisation_name": "Cart Bundle Club",
+            "org_type": "local_organiser",
+            "edition_code": "bidding_only",
+            "addon_codes": ["addon_broadcast_studio", "addon_obs_integration"],
+            "billing_cycle": "monthly",
+            "provider": "razorpay",
+        },
+    )
+    assert cart_order.status_code == 200, cart_order.text
+    cdata = cart_order.json()
+    assert len(cdata["items"]) == 3
+
+    sig = _razorpay_sig(cdata["razorpay_order_id"], "pay_cart_777", "rzp_cart_secret")
+    verify_res = client.post(
+        "/api/payments/checkout/verify",
+        json={
+            "transaction_uid": cdata["transaction_uid"],
+            "provider": "razorpay",
+            "razorpay_order_id": cdata["razorpay_order_id"],
+            "razorpay_payment_id": "pay_cart_777",
+            "razorpay_signature": sig,
+        },
+    )
+    assert verify_res.status_code == 200, verify_res.text
+    vdata = verify_res.json()
+    assert vdata["status"] == "paid"
+    assert vdata["organisation_id"] is not None
+
+    # Verify the newly provisioned org has bidding_only + BOTH add-on features active
+    from app.core.database import SessionLocal
+    from app.services.entitlements import evaluate_organisation_entitlements
+
+    with SessionLocal() as db:
+        ent = evaluate_organisation_entitlements(db, vdata["organisation_id"])
+        assert ent["edition"]["code"] == "bidding_only"
+        assert {a["code"] for a in ent["active_addons"]} == {"addon_broadcast_studio", "addon_obs_integration"}
+        assert "broadcast_studio" in ent["enabled_features"]
+        assert "obs_integration" in ent["enabled_features"]
+        assert "auction_engine" in ent["enabled_features"]

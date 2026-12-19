@@ -32,7 +32,7 @@ type AdminTab = "overview" | "teams" | "players" | "settings" | "queue" | "repor
 
 export function AdminDashboardPage() {
   const { user } = useAuthStore();
-  const { hasFeature } = useEntitlementStore();
+  const { hasFeature, entitlements } = useEntitlementStore();
   const { push } = useToastStore();
   const biddingEntitled = hasFeature("auction_engine");
   const [tab, setTab] = useState<AdminTab>("overview");
@@ -908,80 +908,108 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* SUPER ADMIN: SUBSCRIPTION & LICENSING */}
+      {/* SUPER ADMIN: SUBSCRIPTION, RENEWALS & ADD-ONS */}
       {tab === "billing" && user?.role_name === "super_admin" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card glow className="p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">
-                <CreditCard className="h-5 w-5 text-amber-500" /> Active Server Subscription
+                <CreditCard className="h-5 w-5 text-amber-500" /> Active Organisation Subscription
               </h2>
             </div>
 
-            {(subStatus?.entitlements?.is_active || subStatus?.has_active_subscription) ? (
-              <div className="surface-inset rounded-xl p-4 space-y-2 text-xs">
+            {(subStatus?.entitlements?.is_active || subStatus?.has_active_subscription || entitlements?.is_active) ? (
+              <div className="surface-inset rounded-xl p-4 space-y-2.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-theme-muted">Plan Name</span>
+                  <span className="text-theme-muted">Active Edition</span>
                   <strong className="text-theme-primary">
-                    {subStatus?.entitlements?.edition?.name || subStatus?.license?.plan_name || "Active Plan"}
+                    {subStatus?.entitlements?.edition?.name || entitlements?.edition?.name || subStatus?.license?.plan_name || "Active Plan"}
                   </strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-theme-muted">Status</span>
                   <span className="uppercase font-semibold text-emerald-500">
-                    {subStatus?.entitlements?.subscription_status || subStatus?.license?.status || "active"}
+                    {subStatus?.entitlements?.subscription_status || entitlements?.subscription_status || subStatus?.license?.status || "active"}
                   </span>
                 </div>
-                {subStatus?.license?.license_key && (
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">License Key</span>
-                    <span className="font-mono font-bold text-sky-500">{subStatus.license.license_key}</span>
-                  </div>
-                )}
                 <div className="flex justify-between">
-                  <span className="text-theme-muted">Organization</span>
-                  <span className="text-theme-primary">
-                    {subStatus?.entitlements?.organisation_name || subStatus?.license?.organization_name}
+                  <span className="text-theme-muted">Organisation</span>
+                  <span className="text-theme-primary font-medium">
+                    {subStatus?.entitlements?.organisation_name || entitlements?.organisation_name || user?.organisation_name || "CricPulse"}
                   </span>
                 </div>
-                {(subStatus?.remembered_user?.full_name || subStatus?.license?.buyer_name) && (
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Remembered User</span>
-                    <span className="text-emerald-500 font-semibold">
-                      {subStatus.remembered_user?.full_name || subStatus.license?.buyer_name}
-                    </span>
-                  </div>
-                )}
                 <div className="flex justify-between">
                   <span className="text-theme-muted">Expires In</span>
                   <span className="font-mono text-amber-500 font-bold">
-                    {subStatus?.entitlements?.days_remaining ?? subStatus?.license?.days_remaining ?? 0} days
+                    {subStatus?.entitlements?.days_remaining ?? entitlements?.days_remaining ?? subStatus?.license?.days_remaining ?? 0} days
                   </span>
+                </div>
+                <div className="pt-2 border-t border-[var(--border-color)] space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-theme-muted">Active Add-Ons</span>
+                    <span className="font-semibold text-theme-primary">
+                      {(subStatus?.entitlements?.active_addons || entitlements?.active_addons || []).length || "None"}
+                    </span>
+                  </div>
+                  {(subStatus?.entitlements?.active_addons || entitlements?.active_addons || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(subStatus?.entitlements?.active_addons || entitlements?.active_addons || []).map((ad: any) => {
+                        const code = typeof ad === "string" ? ad : ad.code;
+                        const label = typeof ad === "string" ? ad : (ad.name || ad.code);
+                        return (
+                          <span key={code} className="rounded bg-indigo-500/15 px-2 py-0.5 font-mono text-[11px] text-indigo-400">
+                            {label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
               <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-500">
-                No active subscription found on this server. Purchase a plan on the Seller Store or activate a license key on the right.
+                No active subscription found for this organisation. Choose a plan or add-on module in Billing &amp; Plan.
               </div>
             )}
           </Card>
 
           <Card className="p-6 space-y-4">
             <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-theme-primary">
-              <Key className="h-5 w-5 text-sky-500" /> Activate License Key
+              <TrendingUp className="h-5 w-5 text-sky-500" /> Renew Plan, Upgrade &amp; Add-Ons
             </h2>
             <p className="text-xs text-theme-muted">
-              Paste a license key purchased from the Seller page. Once activated, the server remembers your Super Admin account automatically.
+              Renew your current edition, switch plans, or bundle independent add-on modules using our smart subscription cart (checks overlapping features &amp; prerequisites automatically before checkout).
             </p>
-            <form onSubmit={handleActivateLicense} className="space-y-3">
-              <Input
-                placeholder="e.g. CRIC-DIST-XXXX-XXXX"
-                value={licenseInput}
-                onChange={(e) => setLicenseInput(e.target.value)}
-                required
-              />
-              <Button type="submit" variant="primary">Activate &amp; Remember License</Button>
-            </form>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <Link to="/settings?tab=billing">
+                <Button variant="gold">
+                  <RefreshCw className="h-4 w-4" /> Renew / Upgrade Plan
+                </Button>
+              </Link>
+              <Link to="/settings?tab=billing#addons">
+                <Button variant="outline">
+                  <Plus className="h-4 w-4" /> Browse Add-On Modules
+                </Button>
+              </Link>
+            </div>
+
+            <details className="pt-3 border-t border-[var(--border-color)] text-xs text-theme-muted">
+              <summary className="cursor-pointer select-none font-medium text-theme-secondary hover:text-theme-primary">
+                Offline / Legacy License Key Recovery (Optional)
+              </summary>
+              <form onSubmit={handleActivateLicense} className="mt-3 flex flex-wrap gap-2">
+                <Input
+                  placeholder="e.g. CRIC-DIST-XXXX-XXXX"
+                  value={licenseInput}
+                  onChange={(e) => setLicenseInput(e.target.value)}
+                  className="max-w-xs"
+                  required
+                />
+                <Button type="submit" size="sm" variant="outline">
+                  <Key className="h-3.5 w-3.5" /> Apply Key
+                </Button>
+              </form>
+            </details>
           </Card>
         </div>
       )}

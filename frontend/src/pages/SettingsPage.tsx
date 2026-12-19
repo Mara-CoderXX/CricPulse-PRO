@@ -10,17 +10,21 @@ import {
   GitCompare,
   KeyRound,
   Lock,
+  Plus,
   Rocket,
   RotateCcw,
   Settings,
   ShieldAlert,
+  ShoppingCart,
   Sliders,
   Trash2,
   Upload,
   User as UserIcon,
+  X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { openRazorpayCheckout } from "@/lib/razorpay";
+import { analyzeCart, evaluateAddonToggle } from "@/lib/smartCart";
 import { formatINR } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useEntitlementStore } from "@/stores/useEntitlementStore";
@@ -36,15 +40,24 @@ export function SettingsPage() {
   const isOrgAdmin = hasRole("super_admin", "org_admin");
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<"profile" | "basic" | "advanced" | "snapshots" | "billing" | "factory">(() =>
-    isAdmin ? "basic" : "profile"
-  );
+  const [tab, setTab] = useState<"profile" | "basic" | "advanced" | "snapshots" | "billing" | "factory">(() => {
+    const reqTab = searchParams.get("tab");
+    if (reqTab === "billing" && isOrgAdmin) return "billing";
+    if (reqTab === "factory" && isOrgAdmin) return "factory";
+    if ((reqTab === "basic" || reqTab === "advanced" || reqTab === "snapshots") && isAdmin) return reqTab;
+    return isAdmin ? "basic" : "profile";
+  });
 
   useEffect(() => {
-    if (!isAdmin && tab !== "profile") {
+    const reqTab = searchParams.get("tab");
+    if (reqTab === "billing" && isOrgAdmin && tab !== "billing") {
+      setTab("billing");
+    } else if (reqTab === "factory" && isOrgAdmin && tab !== "factory") {
+      setTab("factory");
+    } else if (!isAdmin && tab !== "profile") {
       setTab("profile");
     }
-  }, [isAdmin, tab]);
+  }, [isAdmin, isOrgAdmin, searchParams, tab]);
 
   const { data: settingsData, refetch: refetchSettings } = useQuery({
     queryKey: ["customer-settings"],
@@ -71,6 +84,24 @@ export function SettingsPage() {
   });
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
   const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [cartEditionCode, setCartEditionCode] = useState<string | null>(null);
+  const [cartAddonCodes, setCartAddonCodes] = useState<string[]>([]);
+
+  const activeAddonCodes = (entitlements?.active_addons || []).map((a: any) =>
+    typeof a === "string" ? a : a.code
+  );
+
+  const cart = analyzeCart({
+    editions: publicCatalogue?.editions || [],
+    addons: publicCatalogue?.addons || [],
+    features: publicCatalogue?.features || [],
+    cartEditionCode,
+    cartAddonCodes,
+    billingCycle,
+    activeFeatures: entitlements?.enabled_features || [],
+    activeAddonCodes,
+    requireEdition: false,
+  });
 
   useEffect(() => {
     const pStatus = searchParams.get("payment_status");
@@ -281,21 +312,66 @@ export function SettingsPage() {
     }
   };
 
-  const handleSelfServeCheckout = async (
-    purchaseType: "edition" | "addon",
-    itemCode: string,
-    itemName: string,
-    cycle: "monthly" | "annual" | "one_time",
-    provider: "razorpay" | "stripe"
-  ) => {
+  const handleSelectEditionInCart = (ed: any) => {
+    if (cartEditionCode === ed.code) {
+      setCartEditionCode(null);
+      push({ title: "Removed Plan from Cart", description: ed.name, variant: "info" });
+      return;
+    }
+    const prevEd = (publicCatalogue?.editions || []).find((e: any) => e.code === cartEditionCode);
+    setCartEditionCode(ed.code);
+    if (prevEd) {
+      push({
+        title: "Plan Replaced in Cart",
+        description: `Replaced ${prevEd.name} with ${ed.name} (one base plan per checkout).`,
+        variant: "info",
+      });
+    } else {
+      const isCurrent = entitlements?.edition?.code === ed.code;
+      push({
+        title: isCurrent ? "Renewal Added to Cart" : "Plan Added to Cart",
+        description: `${ed.name} added (${billingCycle}).`,
+        variant: "success",
+      });
+    }
+  };
+
+  const handleToggleAddonInCart = (addon: any) => {
+    const attempt = evaluateAddonToggle({
+      addon,
+      editions: publicCatalogue?.editions || [],
+      addons: publicCatalogue?.addons || [],
+      features: publicCatalogue?.features || [],
+      cartEditionCode,
+      cartAddonCodes,
+      activeFeatures: entitlements?.enabled_features || [],
+      activeAddonCodes,
+      requireEdition: false,
+    });
+    if (attempt.notice) {
+      push(attempt.notice);
+    }
+    if (attempt.accepted) {
+      setCartAddonCodes(attempt.nextAddonCodes);
+    }
+  };
+
+  const handleCartCheckout = async (provider: "razorpay" | "stripe") => {
+    if (!cart.canCheckout) return;
     setCheckoutBusy(true);
+    const summaryLabel = [
+      cart.edition?.name,
+      ...cart.addonItems.map((a) => a.addon.name),
+    ]
+      .filter(Boolean)
+      .join(" + ");
     try {
-      const order = await apiFetch<any>("/payments/checkout/create", {
+      const order = await apiFetch<any>("/payments/cart/checkout/create", {
         method: "POST",
         body: JSON.stringify({
-          purchase_type: purchaseType,
-          item_code: itemCode,
-          billing_cycle: cycle,
+          edition_code: cartEditionCode,
+          addon_codes: cartAddonCodes,
+          billing_cycle: billingCycle,
           provider,
         }),
       });
@@ -308,7 +384,7 @@ export function SettingsPage() {
           keyId: order.razorpay_key_id,
           orderId: order.razorpay_order_id,
           amountPaise: order.amount_paise,
-          description: `${itemName} (${cycle})`,
+          description: `${summaryLabel} (${billingCycle})`,
           prefillName: user?.full_name,
           prefillEmail: user?.email,
           onSuccess: async (rzpPayload) => {
@@ -320,9 +396,11 @@ export function SettingsPage() {
                 ...rzpPayload,
               }),
             });
+            setCartEditionCode(null);
+            setCartAddonCodes([]);
             await fetchEntitlements();
             await refetchBillingHistory();
-            push({ title: `${itemName} Activated!`, variant: "success" });
+            push({ title: "Cart Payment Verified & Entitlements Updated!", variant: "success" });
           },
           onError: (msg) => push({ title: "Checkout Notice", description: msg, variant: "info" }),
         });
@@ -1154,12 +1232,22 @@ export function SettingsPage() {
               {(publicCatalogue?.editions || []).map((ed: any) => {
                 const price = billingCycle === "annual" ? ed.annual_price_inr : ed.monthly_price_inr;
                 const isCurrent = entitlements?.edition?.code === ed.code;
+                const inCart = cartEditionCode === ed.code;
                 return (
-                  <div key={ed.code} className="surface-inset rounded-xl p-4 flex flex-col justify-between space-y-3 text-xs">
+                  <div
+                    key={ed.code}
+                    className={`surface-inset rounded-xl p-4 flex flex-col justify-between space-y-3 text-xs border ${
+                      inCart ? "border-amber-500 ring-1 ring-amber-500/40" : "border-transparent"
+                    }`}
+                  >
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm text-theme-primary">{ed.name}</span>
-                        {isCurrent && <Badge variant="live">Current</Badge>}
+                        {inCart ? (
+                          <Badge variant="live">In Cart</Badge>
+                        ) : isCurrent ? (
+                          <Badge variant="sold">Current</Badge>
+                        ) : null}
                       </div>
                       <div className="font-mono text-lg font-bold text-amber-500 mt-1">
                         {price > 0 ? formatINR(price) : ed.price_tag_label || "Custom"}
@@ -1167,28 +1255,14 @@ export function SettingsPage() {
                       <p className="text-theme-muted mt-1">{ed.customer_description || ed.description}</p>
                     </div>
                     {paymentCfg?.any_gateway_enabled && price > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {paymentCfg.razorpay_enabled && (
-                          <Button
-                            size="sm"
-                            variant={isCurrent ? "outline" : "gold"}
-                            disabled={checkoutBusy}
-                            onClick={() => handleSelfServeCheckout("edition", ed.code, ed.name, billingCycle, "razorpay")}
-                          >
-                            {isCurrent ? "Renew (Razorpay)" : "Razorpay"}
-                          </Button>
-                        )}
-                        {paymentCfg.stripe_enabled && (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            disabled={checkoutBusy}
-                            onClick={() => handleSelfServeCheckout("edition", ed.code, ed.name, billingCycle, "stripe")}
-                          >
-                            Stripe
-                          </Button>
-                        )}
-                      </div>
+                      <Button
+                        size="sm"
+                        variant={inCart ? "outline" : isCurrent ? "primary" : "gold"}
+                        disabled={checkoutBusy}
+                        onClick={() => handleSelectEditionInCart(ed)}
+                      >
+                        {inCart ? "Remove from Cart" : isCurrent ? "Renew Plan (+Cart)" : "Select Plan (+Cart)"}
+                      </Button>
                     )}
                   </div>
                 );
@@ -1196,40 +1270,43 @@ export function SettingsPage() {
             </div>
 
             {(publicCatalogue?.addons?.length ?? 0) > 0 && (
-              <div className="border-t border-[var(--border-color)] pt-4 space-y-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-theme-muted">Add-On Modules</div>
+              <div id="addons" className="border-t border-[var(--border-color)] pt-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-theme-muted">Add-On Modules (Stackable)</div>
+                  <span className="text-[11px] text-theme-muted">
+                    Redundant add-ons already inside your plan are blocked automatically; partial overlaps are flagged.
+                  </span>
+                </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {(publicCatalogue?.addons || []).map((ad: any) => {
-                    const price = billingCycle === "annual" ? ad.annual_price_inr : ad.monthly_price_inr;
+                    const price = ad.billing_type === "one_time"
+                      ? (ad.one_time_price_inr ?? ad.monthly_price_inr)
+                      : (billingCycle === "annual" ? ad.annual_price_inr : ad.monthly_price_inr);
+                    const inCart = cartAddonCodes.includes(ad.code);
+                    const alreadyActive = activeAddonCodes.includes(ad.code);
                     return (
-                      <div key={ad.code} className="surface-inset rounded-lg p-3 text-xs space-y-2">
-                        <div className="flex justify-between font-semibold text-theme-primary">
+                      <div
+                        key={ad.code}
+                        className={`surface-inset rounded-lg p-3 text-xs space-y-2 border ${
+                          inCart ? "border-indigo-500 ring-1 ring-indigo-500/40" : "border-transparent"
+                        }`}
+                      >
+                        <div className="flex justify-between font-semibold text-theme-primary gap-2">
                           <span>{ad.name}</span>
-                          <span className="font-mono text-indigo-400">{formatINR(price)}</span>
+                          <span className="font-mono text-indigo-400 shrink-0">{formatINR(price)}</span>
                         </div>
                         <p className="text-theme-muted">{ad.description}</p>
                         {paymentCfg?.any_gateway_enabled && price > 0 && (
-                          <div className="flex gap-1.5">
-                            {paymentCfg.razorpay_enabled && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={checkoutBusy}
-                                onClick={() => handleSelfServeCheckout("addon", ad.code, ad.name, billingCycle, "razorpay")}
-                              >
-                                Add via Razorpay
-                              </Button>
-                            )}
-                            {paymentCfg.stripe_enabled && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={checkoutBusy}
-                                onClick={() => handleSelfServeCheckout("addon", ad.code, ad.name, billingCycle, "stripe")}
-                              >
-                                Add via Stripe
-                              </Button>
-                            )}
+                          <div className="flex items-center justify-between gap-2">
+                            <Button
+                              size="sm"
+                              variant={inCart ? "primary" : "outline"}
+                              disabled={checkoutBusy || alreadyActive}
+                              onClick={() => handleToggleAddonInCart(ad)}
+                            >
+                              {alreadyActive ? "Already Active" : inCart ? "Remove Add-On" : (<><Plus className="h-3.5 w-3.5" /> Add to Cart</>)}
+                            </Button>
+                            {inCart && <Badge variant="live">In Cart</Badge>}
                           </div>
                         )}
                       </div>
@@ -1239,6 +1316,142 @@ export function SettingsPage() {
               </div>
             )}
           </Card>
+
+          {/* SMART SUBSCRIPTION CART */}
+          {paymentCfg?.any_gateway_enabled && (
+            <Card glow={!cart.isEmpty} className="p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-base font-bold uppercase text-theme-primary flex items-center gap-2">
+                  <ShoppingCart className="h-4 w-4 text-amber-500" /> Subscription Cart
+                </h3>
+                {!cart.isEmpty && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setCartEditionCode(null);
+                      setCartAddonCodes([]);
+                    }}
+                  >
+                    Clear Cart
+                  </Button>
+                )}
+              </div>
+
+              {cart.isEmpty ? (
+                <p className="text-xs text-theme-muted">
+                  Your cart is empty. Select a plan above to renew or upgrade, or stack independent add-on modules before checking out.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    {cart.edition && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                        <div>
+                          <div className="font-bold text-theme-primary">
+                            Base Plan: {cart.edition.name}{" "}
+                            <span className="text-[11px] font-normal text-theme-muted">({billingCycle})</span>
+                          </div>
+                          <div className="text-[11px] text-theme-muted">
+                            {entitlements?.edition?.code === cart.edition.code ? "Extends active subscription period" : "Updates organisation edition"}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono font-bold text-amber-500">{formatINR(cart.editionPriceInr)}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${cart.edition.name}`}
+                            onClick={() => setCartEditionCode(null)}
+                            className="rounded p-1 text-theme-muted hover:text-rose-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {cart.addonItems.map((item) => (
+                      <div
+                        key={item.addon.code}
+                        className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-xs ${
+                          item.isRedundant || item.missingDependencies.length > 0
+                            ? "border-rose-500/40 bg-rose-500/10"
+                            : "border-[var(--border-color)] bg-[var(--bg-surface-2)]"
+                        }`}
+                      >
+                        <div>
+                          <div className="font-bold text-theme-primary">
+                            Add-On: {item.addon.name}{" "}
+                            <span className="text-[11px] font-normal text-theme-muted">({item.effectiveCycle})</span>
+                          </div>
+                          {item.overlappingFeatures.length > 0 && !item.isRedundant && (
+                            <div className="text-[11px] text-amber-500 mt-0.5">
+                              Partial overlap: {item.overlappingFeatures.join(", ")} already included; adds {item.newFeatures.join(", ")}.
+                            </div>
+                          )}
+                          {item.isRedundant && (
+                            <div className="text-[11px] text-rose-400 mt-0.5">
+                              100% covered by your selected plan — remove before checkout.
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono font-bold text-indigo-400">{formatINR(item.priceInr)}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item.addon.name}`}
+                            onClick={() => setCartAddonCodes((prev) => prev.filter((c) => c !== item.addon.code))}
+                            className="rounded p-1 text-theme-muted hover:text-rose-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {cart.warnings.map((w, idx) => (
+                    <div key={idx} className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-300">
+                      {w}
+                    </div>
+                  ))}
+
+                  {cart.blockers.map((b, idx) => (
+                    <div key={idx} className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-500">
+                      {b}
+                    </div>
+                  ))}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-color)] pt-3">
+                    <div>
+                      <div className="text-[11px] uppercase text-theme-muted">Total Cart Amount</div>
+                      <div className="font-mono text-xl font-bold text-amber-500">{formatINR(cart.totalInr)}</div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {paymentCfg.razorpay_enabled && (
+                        <Button
+                          variant="gold"
+                          disabled={!cart.canCheckout || checkoutBusy}
+                          onClick={() => handleCartCheckout("razorpay")}
+                        >
+                          {checkoutBusy ? "Preparing..." : "Proceed to Pay (Razorpay)"}
+                        </Button>
+                      )}
+                      {paymentCfg.stripe_enabled && (
+                        <Button
+                          variant="primary"
+                          disabled={!cart.canCheckout || checkoutBusy}
+                          onClick={() => handleCartCheckout("stripe")}
+                        >
+                          {checkoutBusy ? "Redirecting..." : "Proceed to Pay (Stripe)"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </Card>
+          )}
 
           <Card className="p-6 space-y-3">
             <h3 className="font-display text-base font-bold uppercase text-theme-primary">Organisation Payment History</h3>

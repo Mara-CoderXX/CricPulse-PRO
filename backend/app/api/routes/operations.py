@@ -95,7 +95,13 @@ def get_public_buyers_catalogue(db: Session = Depends(get_db)):
             for a in addons
         ],
         "features": [
-            {"key": f.key, "name": f.name, "description": f.description, "category": f.category}
+            {
+                "key": f.key,
+                "name": f.name,
+                "description": f.description,
+                "category": f.category,
+                "dependencies": f.dependencies_json or [],
+            }
             for f in features
         ],
     }

@@ -637,8 +637,45 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
         if (url.includes("/api/public/catalogue")) {
           return new Response(
             JSON.stringify({
-              editions: [{ code: "league", name: "CricPulse League", monthly_price_inr: 2999, annual_price_inr: 29990, description: "Multi-team leagues" }],
-              addons: [],
+              editions: [
+                {
+                  code: "starter",
+                  name: "CricPulse Starter",
+                  monthly_price_inr: 1999,
+                  annual_price_inr: 19990,
+                  description: "Starter club plan",
+                  feature_keys: ["core_tournament", "broadcast_studio"],
+                },
+                {
+                  code: "league",
+                  name: "CricPulse League",
+                  monthly_price_inr: 2999,
+                  annual_price_inr: 29990,
+                  description: "Multi-team leagues",
+                  feature_keys: ["core_tournament", "advanced_reports"],
+                },
+              ],
+              addons: [
+                {
+                  code: "addon_broadcast_studio",
+                  name: "Broadcast Studio Pack",
+                  monthly_price_inr: 3999,
+                  annual_price_inr: 39990,
+                  description: "Broadcast cameras",
+                  feature_keys: ["broadcast_studio"],
+                  dependencies: ["core_tournament"],
+                },
+                {
+                  code: "addon_financial_suite",
+                  name: "Financial & Sponsor Suite",
+                  monthly_price_inr: 2499,
+                  annual_price_inr: 24990,
+                  description: "Finance & sponsors",
+                  feature_keys: ["financial_suite", "sponsor_manager", "advanced_reports"],
+                  dependencies: ["core_tournament"],
+                },
+              ],
+              features: [],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
           );
@@ -665,12 +702,23 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
     await waitFor(() => {
       expect(screen.getByText(/Subscription, Upgrades & Add-Ons/i)).toBeInTheDocument();
       expect(screen.getByText("PAY-ABC123")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Razorpay$/i })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Stripe$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Select Plan \(\+Cart\)/i })).toBeInTheDocument();
+    });
+
+    // Add League plan + stack Financial Suite (partial overlap on advanced_reports) -> Subscription Cart enables Razorpay/Stripe
+    fireEvent.click(screen.getByRole("button", { name: /Select Plan \(\+Cart\)/i }));
+    const addBtns = screen.getAllByRole("button", { name: /Add to Cart/i });
+    fireEvent.click(addBtns[1]); // Financial & Sponsor Suite
+    await waitFor(() => {
+      expect(screen.getByText(/Base Plan: CricPulse League/i)).toBeInTheDocument();
+      expect(screen.getByText(/Add-On: Financial & Sponsor Suite/i)).toBeInTheDocument();
+      expect(screen.getByText(/Partial overlap: advanced_reports already included/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Proceed to Pay \(Razorpay\)/i })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /Proceed to Pay \(Stripe\)/i })).toBeEnabled();
     });
   });
 
-  it("opens standalone BuyersPage Instant Checkout modal independently of Sales Enquiry form", async () => {
+  it("builds BuyersPage Smart Cart (1 plan max, blocks redundant add-on) before opening Checkout modal", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -686,10 +734,29 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
                   annual_price_inr: 19990,
                   description: "Club starter plan",
                   limits: { max_active_tournaments: 1, max_teams_per_tournament: 8, max_players_per_tournament: 120 },
-                  feature_keys: ["core_tournament"],
+                  feature_keys: ["core_tournament", "broadcast_studio"],
+                },
+                {
+                  code: "match_only",
+                  name: "Match Management Only",
+                  monthly_price_inr: 1999,
+                  annual_price_inr: 19990,
+                  description: "Matches without auctions",
+                  limits: { max_active_tournaments: 3, max_teams_per_tournament: 20, max_players_per_tournament: 400 },
+                  feature_keys: ["core_tournament", "live_scoring", "advanced_reports"],
                 },
               ],
-              addons: [],
+              addons: [
+                {
+                  code: "addon_broadcast_studio",
+                  name: "Broadcast Studio Pack",
+                  monthly_price_inr: 3999,
+                  annual_price_inr: 39990,
+                  description: "Broadcast cameras",
+                  feature_keys: ["broadcast_studio"],
+                  dependencies: ["core_tournament"],
+                },
+              ],
               features: [],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
@@ -714,12 +781,28 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Pay & Activate Now/i })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /Add Plan to Cart/i })).toHaveLength(2);
     });
-    fireEvent.click(screen.getByRole("button", { name: /Pay & Activate Now/i }));
+    const planBtns = screen.getAllByRole("button", { name: /Add Plan to Cart/i });
+    fireEvent.click(planBtns[0]); // Select Starter (includes broadcast_studio)
 
+    // Clicking Broadcast Studio add-on does not add it because Starter already includes broadcast_studio
+    fireEvent.click(screen.getByRole("button", { name: /Add Add-on to Cart/i }));
+    expect(screen.queryByText(/Add-On: Broadcast Studio Pack/i)).not.toBeInTheDocument();
+
+    // Selecting Match Management Only replaces Starter (at most 1 base edition) and allows Broadcast add-on
+    fireEvent.click(screen.getByRole("button", { name: /Add Plan to Cart/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Add Add-on to Cart/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Your Subscription Cart/i)).toBeInTheDocument();
+      expect(screen.getByText(/Base Plan: Match Management Only/i)).toBeInTheDocument();
+      expect(screen.getByText(/Add-On: Broadcast Studio Pack/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Proceed to Pay/i }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText(/Instant Self-Serve Checkout/i)).toBeInTheDocument();
+    expect(screen.getByText(/Complete Your Order/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Your Full Name")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("admin@club.in")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Organisation Name")).toBeInTheDocument();
@@ -776,5 +859,15 @@ describe("CricPulse Pro Modular SaaS Frontend Suites", () => {
       expect(screen.getByText(/Plan: CricPulse League \(30d\)/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/178d/i)).not.toBeInTheDocument();
+
+    // Open Subscription tab and verify modernised Renew/Add-ons UI replaces primary legacy License Key card
+    fireEvent.click(screen.getByRole("button", { name: /Subscription/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Active Organisation Subscription/i)).toBeInTheDocument();
+      expect(screen.getByText(/Renew Plan, Upgrade & Add-Ons/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Renew \/ Upgrade Plan/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Browse Add-On Modules/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Remembered User/i)).not.toBeInTheDocument();
   });
 });

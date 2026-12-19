@@ -7,9 +7,11 @@ import {
   Gavel,
   Layers,
   MonitorPlay,
+  Plus,
   QrCode,
   Radio,
   RotateCcw,
+  ShoppingCart,
   Sliders,
   Trophy,
   Undo2,
@@ -18,6 +20,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "@/lib/api";
 import { openRazorpayCheckout } from "@/lib/razorpay";
+import { analyzeCart, evaluateAddonToggle } from "@/lib/smartCart";
 import { formatINR } from "@/lib/utils";
 import { useToastStore } from "@/stores/useToastStore";
 import { Badge, Button, Card, Input, Select } from "@/components/ui/Primitives";
@@ -68,7 +71,9 @@ export function BuyersPage() {
     queryKey: ["payments-config"],
     queryFn: () => apiFetch<any>("/payments/config"),
   });
-  const [checkoutPkg, setCheckoutPkg] = useState<any | null>(null);
+  const [cartEditionCode, setCartEditionCode] = useState<string | null>(null);
+  const [cartAddonCodes, setCartAddonCodes] = useState<string[]>([]);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutCycle, setCheckoutCycle] = useState<"monthly" | "annual">("monthly");
   const [checkoutBuyer, setCheckoutBuyer] = useState({
     full_name: "",
@@ -78,6 +83,16 @@ export function BuyersPage() {
   });
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [provisionedReceipt, setProvisionedReceipt] = useState<any | null>(null);
+
+  const smartCart = analyzeCart({
+    editions: catalogue?.editions || [],
+    addons: catalogue?.addons || [],
+    features: catalogue?.features || [],
+    cartEditionCode,
+    cartAddonCodes,
+    billingCycle: checkoutCycle,
+    requireEdition: true,
+  });
 
   React.useEffect(() => {
     const pStatus = searchParams.get("payment_status");
@@ -230,22 +245,69 @@ export function BuyersPage() {
     }
   };
 
+  const handleSelectPlanForCart = (ed: any) => {
+    if (cartEditionCode === ed.code) {
+      setCartEditionCode(null);
+      push({ title: "Removed from Cart", description: `${ed.name} removed from your order cart.`, variant: "info" });
+      return;
+    }
+    const prevEd = (catalogue?.editions || []).find((e: any) => e.code === cartEditionCode);
+    setCartEditionCode(ed.code);
+    if (ed.monthly_price_inr <= 0 && ed.annual_price_inr > 0) {
+      setCheckoutCycle("annual");
+    }
+    if (prevEd) {
+      push({
+        title: "Plan Replaced in Cart",
+        description: `Replaced ${prevEd.name} with ${ed.name} (max 1 base edition per order).`,
+        variant: "info",
+      });
+    } else {
+      push({ title: "Added to Cart", description: `${ed.name} added. Review your cart below to proceed.`, variant: "success" });
+    }
+  };
+
+  const handleToggleAddonInCart = (ad: any) => {
+    const attempt = evaluateAddonToggle({
+      addon: ad,
+      editions: catalogue?.editions || [],
+      addons: catalogue?.addons || [],
+      features: catalogue?.features || [],
+      cartEditionCode,
+      cartAddonCodes,
+      requireEdition: true,
+    });
+    if (attempt.notice) {
+      push(attempt.notice);
+    }
+    if (attempt.accepted) {
+      setCartAddonCodes(attempt.nextAddonCodes);
+    }
+  };
+
   const startOnlineCheckout = async (provider: "razorpay" | "stripe") => {
-    if (!checkoutPkg) return;
+    if (!smartCart.canCheckout || !cartEditionCode) return;
     if (!checkoutBuyer.full_name.trim() || !checkoutBuyer.email.trim() || !checkoutBuyer.organisation_name.trim()) {
       push({ title: "Billing Details Required", description: "Please enter your Name, Email, and Organisation Name.", variant: "error" });
       return;
     }
+    const orderTitle = [
+      smartCart.edition?.name,
+      ...smartCart.addonItems.map((a) => a.addon.name),
+    ]
+      .filter(Boolean)
+      .join(" + ");
     setCheckoutBusy(true);
     try {
-      const order = await apiFetch<any>("/payments/public/checkout/create", {
+      const order = await apiFetch<any>("/payments/public/cart/checkout/create", {
         method: "POST",
         body: JSON.stringify({
           buyer_name: checkoutBuyer.full_name.trim(),
           buyer_email: checkoutBuyer.email.trim(),
           organisation_name: checkoutBuyer.organisation_name.trim(),
           org_type: checkoutBuyer.organisation_type || "local_organiser",
-          edition_code: checkoutPkg.code,
+          edition_code: cartEditionCode,
+          addon_codes: cartAddonCodes,
           billing_cycle: checkoutCycle,
           provider,
         }),
@@ -259,7 +321,7 @@ export function BuyersPage() {
           keyId: order.razorpay_key_id,
           orderId: order.razorpay_order_id,
           amountPaise: order.amount_paise,
-          description: `${checkoutPkg.name} (${checkoutCycle})`,
+          description: `${orderTitle} (${checkoutCycle})`,
           prefillName: checkoutBuyer.full_name,
           prefillEmail: checkoutBuyer.email,
           onSuccess: async (rzpPayload) => {
@@ -272,7 +334,9 @@ export function BuyersPage() {
               }),
             });
             setProvisionedReceipt(verified);
-            setCheckoutPkg(null);
+            setCheckoutOpen(false);
+            setCartEditionCode(null);
+            setCartAddonCodes([]);
             push({ title: "Payment Verified & Org Activated!", variant: "success" });
           },
           onError: (msg) => push({ title: "Checkout Notice", description: msg, variant: "info" }),
@@ -721,14 +785,12 @@ export function BuyersPage() {
                       {paymentCfg?.any_gateway_enabled && (ed.monthly_price_inr > 0 || ed.annual_price_inr > 0) && (
                         <Button
                           size="sm"
-                          variant="gold"
+                          variant={cartEditionCode === ed.code ? "primary" : "gold"}
                           className="w-full"
-                          onClick={() => {
-                            setCheckoutPkg(ed);
-                            setCheckoutCycle(ed.monthly_price_inr > 0 ? "monthly" : "annual");
-                          }}
+                          onClick={() => handleSelectPlanForCart(ed)}
                         >
-                          <CreditCard className="h-3.5 w-3.5" /> Pay &amp; Activate Now
+                          <ShoppingCart className="h-3.5 w-3.5" />{" "}
+                          {cartEditionCode === ed.code ? "In Cart (Remove)" : "Add Plan to Cart"}
                         </Button>
                       )}
                     </div>
@@ -739,17 +801,166 @@ export function BuyersPage() {
 
             {addons.length > 0 && (
               <Card className="p-5 space-y-3">
-                <h3 className="font-display text-base font-bold text-theme-primary">Independent Purchasable Add-ons</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-bold text-theme-primary">Independent Purchasable Add-ons</h3>
+                  <span className="text-[11px] text-theme-muted">
+                    Select a base plan above, then stack compatible add-ons (overlapping features are checked automatically).
+                  </span>
+                </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {addons.map((a: any) => (
-                    <div key={a.code} className="surface-inset rounded-lg p-3 text-xs space-y-1">
-                      <div className="flex justify-between font-bold text-theme-primary">
-                        <span>{a.name}</span>
-                        <span className="font-mono text-indigo-600 dark:text-indigo-400">{formatINR(a.monthly_price_inr)}/mo</span>
+                  {addons.map((a: any) => {
+                    const inCart = cartAddonCodes.includes(a.code);
+                    const price = a.billing_type === "one_time"
+                      ? (a.one_time_price_inr ?? a.monthly_price_inr)
+                      : (checkoutCycle === "annual" ? a.annual_price_inr : a.monthly_price_inr);
+                    return (
+                      <div
+                        key={a.code}
+                        className={`surface-inset rounded-lg p-3 text-xs space-y-2 border ${
+                          inCart ? "border-indigo-500 ring-1 ring-indigo-500/40" : "border-transparent"
+                        }`}
+                      >
+                        <div className="flex justify-between font-bold text-theme-primary gap-2">
+                          <span>{a.name}</span>
+                          <span className="font-mono text-indigo-600 dark:text-indigo-400 shrink-0">
+                            {formatINR(price)}{a.billing_type === "one_time" ? " once" : checkoutCycle === "annual" ? "/yr" : "/mo"}
+                          </span>
+                        </div>
+                        <div className="text-theme-muted">{a.description}</div>
+                        {paymentCfg?.any_gateway_enabled && price > 0 && (
+                          <Button
+                            size="sm"
+                            variant={inCart ? "primary" : "outline"}
+                            className="w-full"
+                            onClick={() => handleToggleAddonInCart(a)}
+                          >
+                            <Plus className="h-3.5 w-3.5" /> {inCart ? "In Cart (Remove)" : "Add Add-on to Cart"}
+                          </Button>
+                        )}
                       </div>
-                      <div className="text-theme-muted">{a.description}</div>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
+
+            {/* PACKAGE CART BAR BEFORE CHECKOUT */}
+            {paymentCfg?.any_gateway_enabled && !smartCart.isEmpty && (
+              <Card glow className="p-5 space-y-4 border-amber-500/40">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 font-display text-lg font-bold text-theme-primary">
+                      <ShoppingCart className="h-4 w-4 text-amber-500" /> Your Subscription Cart
+                    </div>
+                    <p className="text-xs text-theme-muted">
+                      Review your selected plan, add-on stack, and overlap checks before proceeding to payment.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant={checkoutCycle === "monthly" ? "primary" : "outline"}
+                      onClick={() => setCheckoutCycle("monthly")}
+                    >
+                      Monthly
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={checkoutCycle === "annual" ? "primary" : "outline"}
+                      onClick={() => setCheckoutCycle("annual")}
+                    >
+                      Annual
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setCartEditionCode(null);
+                        setCartAddonCodes([]);
+                      }}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  {smartCart.edition && (
+                    <div className="flex items-center justify-between rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                      <span className="font-semibold text-theme-primary">
+                        Base Plan: {smartCart.edition.name} ({checkoutCycle})
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono font-bold text-amber-500">{formatINR(smartCart.editionPriceInr)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${smartCart.edition.name}`}
+                          onClick={() => setCartEditionCode(null)}
+                          className="rounded p-1 text-theme-muted hover:text-rose-400"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {smartCart.addonItems.map((item) => (
+                    <div
+                      key={item.addon.code}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 ${
+                        item.isRedundant || item.missingDependencies.length > 0
+                          ? "border-rose-500/40 bg-rose-500/10"
+                          : "border-[var(--border-color)] bg-[var(--bg-surface-2)]"
+                      }`}
+                    >
+                      <div>
+                        <span className="font-semibold text-theme-primary">
+                          Add-On: {item.addon.name} ({item.effectiveCycle})
+                        </span>
+                        {item.overlappingFeatures.length > 0 && !item.isRedundant && (
+                          <div className="text-[11px] text-amber-500 mt-0.5">
+                            Overlap notice: {item.overlappingFeatures.join(", ")} already included; adds {item.newFeatures.join(", ")}.
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono font-bold text-indigo-400">{formatINR(item.priceInr)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.addon.name}`}
+                          onClick={() => setCartAddonCodes((prev) => prev.filter((c) => c !== item.addon.code))}
+                          className="rounded p-1 text-theme-muted hover:text-rose-400"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
+                </div>
+
+                {smartCart.warnings.map((w, idx) => (
+                  <div key={idx} className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-600 dark:text-amber-300">
+                    {w}
+                  </div>
+                ))}
+                {smartCart.blockers.map((b, idx) => (
+                  <div key={idx} className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-500">
+                    {b}
+                  </div>
+                ))}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-color)] pt-3">
+                  <div>
+                    <div className="text-[11px] uppercase text-theme-muted">Total Cart Due</div>
+                    <div className="font-mono text-xl font-bold text-amber-500">{formatINR(smartCart.totalInr)}</div>
+                  </div>
+                  <Button
+                    variant="gold"
+                    disabled={!smartCart.canCheckout}
+                    onClick={() => setCheckoutOpen(true)}
+                  >
+                    <CreditCard className="h-4 w-4" /> Proceed to Pay
+                  </Button>
                 </div>
               </Card>
             )}
@@ -814,59 +1025,77 @@ export function BuyersPage() {
         </Card>
       </section>
 
-      {/* STANDALONE INSTANT PAYMENT MODAL */}
-      {checkoutPkg && paymentCfg?.any_gateway_enabled && (
+      {/* STANDALONE CART CHECKOUT MODAL */}
+      {checkoutOpen && !smartCart.isEmpty && paymentCfg?.any_gateway_enabled && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="checkout-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
         >
-          <Card className="w-full max-w-lg p-6 space-y-5 shadow-2xl border-amber-500/40">
+          <Card className="w-full max-w-lg p-6 space-y-5 shadow-2xl border-amber-500/40 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
-                  <CreditCard className="h-3.5 w-3.5" /> Instant Self-Serve Checkout
+                  <CreditCard className="h-3.5 w-3.5" /> Complete Your Order
                 </div>
                 <h2 id="checkout-modal-title" className="font-display text-xl font-bold text-theme-primary mt-0.5">
-                  {checkoutPkg.name}
+                  {smartCart.edition?.name || "Subscription Cart"}
+                  {smartCart.addonItems.length > 0 ? ` + ${smartCart.addonItems.length} Add-On${smartCart.addonItems.length > 1 ? "s" : ""}` : ""}
                 </h2>
               </div>
               <button
                 type="button"
                 aria-label="Close checkout"
-                onClick={() => setCheckoutPkg(null)}
+                onClick={() => setCheckoutOpen(false)}
                 className="rounded-lg p-1.5 text-theme-muted hover:bg-slate-500/15 hover:text-theme-primary"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] p-3 text-xs">
-              <span className="font-semibold text-theme-secondary">Billing Cycle</span>
-              <div className="flex gap-2">
-                {checkoutPkg.monthly_price_inr > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={checkoutCycle === "monthly" ? "primary" : "outline"}
-                    onClick={() => setCheckoutCycle("monthly")}
-                  >
-                    Monthly ({formatINR(checkoutPkg.monthly_price_inr)})
-                  </Button>
-                )}
-                {checkoutPkg.annual_price_inr > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={checkoutCycle === "annual" ? "primary" : "outline"}
-                    onClick={() => setCheckoutCycle("annual")}
-                  >
-                    Annual ({formatINR(checkoutPkg.annual_price_inr)})
-                  </Button>
-                )}
-              </div>
+            <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] p-3 text-xs space-y-1.5">
+              {smartCart.edition && (
+                <div className="flex justify-between font-semibold text-theme-primary">
+                  <span>{smartCart.edition.name} ({checkoutCycle})</span>
+                  <span className="font-mono">{formatINR(smartCart.editionPriceInr)}</span>
+                </div>
+              )}
+              {smartCart.addonItems.map((it) => (
+                <div key={it.addon.code} className="flex justify-between text-theme-secondary">
+                  <span>+ {it.addon.name} ({it.effectiveCycle})</span>
+                  <span className="font-mono">{formatINR(it.priceInr)}</span>
+                </div>
+              ))}
             </div>
+
+            {smartCart.edition && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface-2)] p-3 text-xs">
+                <span className="font-semibold text-theme-secondary">Billing Cycle</span>
+                <div className="flex gap-2">
+                  {smartCart.edition.monthly_price_inr > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={checkoutCycle === "monthly" ? "primary" : "outline"}
+                      onClick={() => setCheckoutCycle("monthly")}
+                    >
+                      Monthly ({formatINR(smartCart.edition.monthly_price_inr)})
+                    </Button>
+                  )}
+                  {smartCart.edition.annual_price_inr > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={checkoutCycle === "annual" ? "primary" : "outline"}
+                      onClick={() => setCheckoutCycle("annual")}
+                    >
+                      Annual ({formatINR(smartCart.edition.annual_price_inr)})
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
@@ -917,17 +1146,17 @@ export function BuyersPage() {
               <div>
                 <div className="text-[11px] uppercase text-theme-muted">Total Due Today</div>
                 <div className="font-mono text-xl font-bold text-amber-500">
-                  {formatINR(checkoutCycle === "annual" ? checkoutPkg.annual_price_inr : checkoutPkg.monthly_price_inr)}
+                  {formatINR(smartCart.totalInr)}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 {paymentCfg.razorpay_enabled && (
-                  <Button type="button" variant="gold" disabled={checkoutBusy} onClick={() => startOnlineCheckout("razorpay")}>
+                  <Button type="button" variant="gold" disabled={!smartCart.canCheckout || checkoutBusy} onClick={() => startOnlineCheckout("razorpay")}>
                     {checkoutBusy ? "Preparing..." : "Pay via Razorpay"}
                   </Button>
                 )}
                 {paymentCfg.stripe_enabled && (
-                  <Button type="button" variant="primary" disabled={checkoutBusy} onClick={() => startOnlineCheckout("stripe")}>
+                  <Button type="button" variant="primary" disabled={!smartCart.canCheckout || checkoutBusy} onClick={() => startOnlineCheckout("stripe")}>
                     {checkoutBusy ? "Redirecting..." : "Pay via Stripe"}
                   </Button>
                 )}
